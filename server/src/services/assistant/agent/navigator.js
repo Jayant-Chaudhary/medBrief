@@ -88,6 +88,51 @@ function formatChecklist(checklist = []) {
   return checklist.map((item, idx) => `${idx + 1}. [${item.done ? '✓' : ' '}] ${item.text}`).join('\n');
 }
 
+function advanceTrackState(track, { checklist = [], results = [], currentRoute = null } = {}) {
+  const now = Date.now();
+  const existingStatuses = Array.isArray(track?.stepStatuses) ? track.stepStatuses : [];
+  const stepStatuses = checklist.map((item, idx) => {
+    const prev = existingStatuses[idx];
+    let status = prev?.status || 'pending';
+    if (item.done) {
+      status = 'done';
+    } else if (status === 'done') {
+      // Never regress a completed step
+      status = 'done';
+    }
+    return {
+      stepId: prev?.stepId || `step_${idx}`,
+      status,
+      ...(currentRoute && idx === (track?.currentStepIndex ?? 0) ? { route: currentRoute } : prev?.route ? { route: prev.route } : {}),
+      updatedAt: now,
+    };
+  });
+
+  const firstPending = stepStatuses.findIndex((s) => s.status !== 'done' && s.status !== 'skipped');
+  const currentStepIndex = firstPending === -1 ? Math.max(0, stepStatuses.length - 1) : firstPending;
+  if (stepStatuses[currentStepIndex] && stepStatuses[currentStepIndex].status === 'pending') {
+    stepStatuses[currentStepIndex].status = 'in_progress';
+  }
+
+  const lastOk = [...results].reverse().find((r) => r?.result === 'ok');
+  return {
+    trackId: track?.trackId || `track_${now}`,
+    currentStepIndex,
+    stepStatuses,
+    ...(currentRoute ? { lastConfirmedRoute: currentRoute } : track?.lastConfirmedRoute ? { lastConfirmedRoute: track.lastConfirmedRoute } : {}),
+    ...(lastOk?.actionId ? { lastExecutedActionId: lastOk.actionId } : track?.lastExecutedActionId ? { lastExecutedActionId: track.lastExecutedActionId } : {}),
+  };
+}
+
+function formatTrack(track) {
+  if (!track || !Array.isArray(track.stepStatuses) || track.stepStatuses.length === 0) return '';
+  const lines = [
+    `Workflow Track (${track.trackId}): currentStepIndex=${track.currentStepIndex}${track.lastConfirmedRoute ? `, lastConfirmedRoute=${track.lastConfirmedRoute}` : ''}`,
+    ...track.stepStatuses.map((s, idx) => `  - [${idx}] ${s.stepId}: ${s.status}${s.route ? ` (${s.route})` : ''}`),
+  ];
+  return lines.join('\n');
+}
+
 function formatResults(results = []) {
   if (!results.length) return 'None (round 0 or no previous actions)';
   return results
@@ -106,6 +151,7 @@ function buildNavigatorMessages({
   checklist = [],
   note = '',
   results = [],
+  track = null,
   page,
   onPage = null,
   clock = null,
@@ -167,11 +213,13 @@ function buildNavigatorMessages({
   ].join('\n');
 
   const memoryBlock = formatMemoryForPrompt(memory);
+  const trackBlock = formatTrack(track);
   const userPrompt = [
     ...(memoryBlock ? [memoryBlock, ''] : []),
     `User Request: "${message}"`,
     '',
     `Checklist Status:\n${formatChecklist(checklist)}`,
+    ...(trackBlock ? ['', trackBlock] : []),
     `Work on this item only: ${checklist.find(item => !item.done)?.text || '(none)'}`,
     `Already verified fields for this item: ${(checklist.find(item => !item.done)?.completed || []).join(', ') || '(none)'}`,
     '',
@@ -202,6 +250,7 @@ async function navigateRound({
   checklist = [],
   note = '',
   results = [],
+  track = null,
   page,
   onPage = null,
   clock = null,
@@ -220,7 +269,7 @@ async function navigateRound({
     };
   }
 
-  const messages = buildNavigatorMessages({ message, checklist, note, results, page, onPage, clock, memory, hasOpenRecord, role });
+  const messages = buildNavigatorMessages({ message, checklist, note, results, track, page, onPage, clock, memory, hasOpenRecord, role });
 
   const timeoutMs = settings.modelCallTimeoutMs || settings.timeoutMs || 30000;
   for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -284,5 +333,6 @@ module.exports = {
   navigateRound,
   buildNavigatorMessages,
   describeDeclaredForm,
+  advanceTrackState,
   NAVIGATOR_SCHEMA,
 };

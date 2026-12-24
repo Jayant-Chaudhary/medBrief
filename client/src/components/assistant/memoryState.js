@@ -58,3 +58,51 @@ export function memoryEntryForReply({ reply, message, observedContext = null, pa
     record: context?.record || null, page, checklist: reply?.checklist || [], now });
 }
 
+const TRACK_SESSION_KEY = 'medbrief_assistant_track_v1';
+
+/**
+ * Tab-scoped (sessionStorage) persistence for the active workflow cursor.
+ * Stores only step IDs, statuses, and route paths — never patient names or clinical values.
+ */
+export function saveSessionTrack(track, storage = globalThis.sessionStorage) {
+  try {
+    if (!track || !Array.isArray(track.stepStatuses) || track.stepStatuses.length === 0) {
+      storage?.removeItem(TRACK_SESSION_KEY);
+      return;
+    }
+    const sanitized = {
+      trackId: String(track.trackId || ''),
+      currentStepIndex: Math.max(0, Number(track.currentStepIndex) || 0),
+      lastConfirmedRoute: track.lastConfirmedRoute ? String(track.lastConfirmedRoute).slice(0, 120) : null,
+      stepStatuses: track.stepStatuses.slice(0, 12).map((s, idx) => ({
+        stepId: String(s?.stepId || `step_${idx}`),
+        status: String(s?.status || 'pending'),
+        ...(s?.route ? { route: String(s.route).slice(0, 120) } : {}),
+        updatedAt: Number(s?.updatedAt) || Date.now(),
+      })),
+    };
+    storage?.setItem(TRACK_SESSION_KEY, JSON.stringify(sanitized));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadSessionTrack(storage = globalThis.sessionStorage) {
+  try {
+    const raw = storage?.getItem(TRACK_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && Array.isArray(parsed.stepStatuses) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearSessionTrack(storage = globalThis.sessionStorage) {
+  try {
+    storage?.removeItem(TRACK_SESSION_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+

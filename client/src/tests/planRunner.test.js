@@ -187,4 +187,35 @@ describe('runPlan', () => {
     expect(await runPlan([{ path: '/clinician/schedule', label: 'Schedule' }, fillStep], deps)).toBe('stopped');
     expect(page.actions.fill).not.toHaveBeenCalled();
   });
+
+  it('tracks step statuses and resumes from the failed/incomplete step without repeating done steps', async () => {
+    const page = fakePage();
+    let shouldFail = true;
+    const deps = {
+      ...io(page),
+      waitFor: vi.fn(async () => {
+        if (shouldFail) {
+          shouldFail = false;
+          throw new Error('Not ready');
+        }
+        return page.actions;
+      }),
+    };
+
+    const updates = [];
+    const plan = [{ path: '/clinician/schedule', label: 'Schedule' }, fillStep];
+    expect(await runPlan(plan, deps, { onTrackUpdate: (t) => updates.push(t) })).toBe('failed');
+
+    const lastTrack = updates.at(-1);
+    expect(lastTrack.currentStepIndex).toBe(1);
+    expect(lastTrack.stepStatuses[0].status).toBe('done');
+    expect(lastTrack.stepStatuses[1].status).toBe('failed');
+
+    // Resume using the saved track: step 0 must NOT be navigated again
+    deps.navigate.mockClear();
+    expect(await runPlan(plan, deps, { initialTrack: lastTrack, onTrackUpdate: (t) => updates.push(t) })).toBe('done');
+    expect(deps.navigate).toHaveBeenCalledTimes(1);
+    expect(deps.navigate).toHaveBeenCalledWith(FORM, undefined);
+    expect(updates.at(-1).stepStatuses.every((s) => s.status === 'done')).toBe(true);
+  });
 });

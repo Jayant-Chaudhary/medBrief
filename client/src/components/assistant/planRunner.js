@@ -24,24 +24,100 @@ import { recordPath } from './recordContext';
  * @param {string} [io.pageId] - names the open page in the action log
  * @returns {Promise<'done'|'stopped'|'cancelled'|'failed'>}
  */
-export async function runPlan(plan, io, { stepDelayMs = 500 } = {}) {
-  for (let i = 0; i < plan.length; i += 1) {
-    if (io.stopped()) return 'stopped';
+export function createTrackState(plan = [], trackId = null) {
+  const now = Date.now();
+  return {
+    trackId: trackId || `track_${now}`,
+    currentStepIndex: 0,
+    stepStatuses: plan.map((step, idx) => ({
+      stepId: step?.actionId || step?.press?.id || `step_${idx}`,
+      label: step?.label || `Step ${idx + 1}`,
+      status: 'pending',
+      ...(step?.path ? { route: step.path } : {}),
+      updatedAt: now,
+    })),
+    lastConfirmedRoute: null,
+    lastExecutedActionId: null,
+  };
+}
+
+export function getResumeIndex(track) {
+  if (!track || !Array.isArray(track.stepStatuses) || track.stepStatuses.length === 0) return 0;
+  const idx = track.stepStatuses.findIndex((s) => s.status !== 'done' && s.status !== 'skipped');
+  return idx === -1 ? track.stepStatuses.length : idx;
+}
+
+export async function runPlan(
+  plan,
+  io,
+  { stepDelayMs = 500, startIndex = 0, initialTrack = null, onTrackUpdate } = {}
+) {
+  const track = initialTrack
+    ? {
+        ...initialTrack,
+        stepStatuses: (initialTrack.stepStatuses || []).map((s) => ({ ...s })),
+      }
+    : createTrackState(plan);
+
+  const emitTrack = () => {
+    if (typeof onTrackUpdate === 'function') {
+      onTrackUpdate({
+        ...track,
+        stepStatuses: track.stepStatuses.map((s) => ({ ...s })),
+      });
+    }
+  };
+
+  const setStepStatus = (index, status, extra = {}) => {
+    if (!track.stepStatuses[index]) return;
+    track.stepStatuses[index] = {
+      ...track.stepStatuses[index],
+      status,
+      ...extra,
+      updatedAt: Date.now(),
+    };
+    track.currentStepIndex = index;
+    emitTrack();
+  };
+
+  const beginAt = initialTrack ? getResumeIndex(track) : Math.max(0, startIndex);
+
+  for (let i = beginAt; i < plan.length; i += 1) {
+    const existingStatus = track.stepStatuses[i]?.status;
+    if (existingStatus === 'done' || existingStatus === 'skipped') continue;
+
+    if (io.stopped()) {
+      setStepStatus(i, 'pending');
+      return 'stopped';
+    }
+
     const { state, fill, press, page } = plan[i];
     const path = plan[i].recordTarget ? recordPath(plan[i].recordTarget) : plan[i].path;
     const result = {};
+
+    setStepStatus(i, 'in_progress', path ? { route: path } : {});
+
     // No path: the page is already open, and what the user chose on it stays.
     if (path) {
       io.navigate(path, state);
       const arrived = io.arrive ? await io.arrive(path) : false;
       io.record?.({ actionId: plan[i].actionId, result: arrived ? 'ok' : 'no_change' });
-      if (io.arrive && !arrived) return 'failed';
+      if (io.arrive && !arrived) {
+        setStepStatus(i, 'failed');
+        return 'failed';
+      }
+      if (arrived || !io.arrive) {
+        track.lastConfirmedRoute = path;
+      }
     }
     for (const refused of page?.refused || []) io.record?.({ actionId: refused.actionId, result: 'refused' });
 
     if (page) {
       const outcome = await runPageActions(page.actions, io, i, result);
-      if (outcome !== 'done') return outcome;
+      if (outcome !== 'done') {
+        setStepStatus(i, outcome === 'failed' ? 'failed' : 'pending');
+        return outcome;
+      }
     }
 
     let actions = null;
@@ -59,22 +135,39 @@ export async function runPlan(plan, io, { stepDelayMs = 500 } = {}) {
         if (press) io.record?.({ actionId: press.actionId, result: 'not_found' });
         result[fill ? 'fill' : 'press'] = 'failed';
         io.progress(i, result);
+        setStepStatus(i, 'failed');
         return 'failed';
       }
     }
 
     if (fill) {
-      if (io.stopped()) return 'stopped';
+      if (io.stopped()) {
+        setStepStatus(i, 'pending');
+        return 'stopped';
+      }
       const outcome = await fillFields(actions, fill, io, i, result);
-      if (outcome !== 'done') return outcome;
+      if (outcome !== 'done') {
+        setStepStatus(i, outcome === 'failed' ? 'failed' : 'pending');
+        return outcome;
+      }
     }
 
     if (press) {
-      if (io.stopped()) return 'stopped';
+      if (io.stopped()) {
+        setStepStatus(i, 'pending');
+        return 'stopped';
+      }
       const outcome = await pressButton(actions, press, io, i, result);
-      if (outcome !== 'done') return outcome;
+      if (outcome !== 'done') {
+        setStepStatus(i, outcome === 'failed' ? 'failed' : 'pending');
+        return outcome;
+      }
     }
 
+    if (plan[i].actionId || press?.actionId) {
+      track.lastExecutedActionId = plan[i].actionId || press.actionId;
+    }
+    setStepStatus(i, 'done');
     io.progress(i, result);
     if (i < plan.length - 1) await io.pause(stepDelayMs);
   }
