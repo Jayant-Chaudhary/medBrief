@@ -68,6 +68,92 @@ function assertValidSession(sessionId, token) {
 }
 
 /**
+ * Patient joins a consultation session using the 6-digit room code.
+ */
+export async function joinConsultSession(roomCode) {
+  const code = String(roomCode || '').trim();
+  if (!/^\d{6}$/.test(code)) {
+    throw new Error('Enter the 6-digit room code from your doctor.');
+  }
+  return request('/api/consults/join', {
+    method: 'POST',
+    body: { roomCode: code, room_code: code },
+  });
+}
+
+/**
+ * Records patient consent for the consultation.
+ */
+export async function recordPatientConsent({ sessionId, token, consentVersion = 'v1.0' }) {
+  assertValidSession(sessionId, token);
+  const res = await fetch(`${BASE_URL}/api/consults/${sessionId}/consent`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      role: 'patient',
+      consent_text_version: consentVersion,
+    }),
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `Failed to record consent (${res.status})`);
+  }
+
+  return res.json();
+}
+
+/**
+ * Signals patient device readiness after mic check and clock handshake.
+ */
+export async function setPatientReady({ sessionId, token, offsetMs, rttMs, captureZeroDeviceMs }) {
+  assertValidSession(sessionId, token);
+  const res = await fetch(`${BASE_URL}/api/consults/${sessionId}/devices/patient/ready`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      offset_ms: offsetMs,
+      rtt_ms: rttMs,
+      capture_zero_device_ms: captureZeroDeviceMs,
+    }),
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `Failed to set ready state (${res.status})`);
+  }
+
+  return res.json();
+}
+
+/**
+ * Patient leaves an open consultation room.
+ */
+export async function leaveConsultSession({ sessionId, token }) {
+  assertValidSession(sessionId, token);
+  const res = await fetch(`${BASE_URL}/api/consults/${sessionId}/leave`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `Failed to leave room (${res.status})`);
+  }
+
+  return res.json();
+}
+
+/**
  * Records doctor consent for the consultation.
  */
 export async function recordDoctorConsent({ sessionId, token, consentVersion = 'v1.0' }) {
