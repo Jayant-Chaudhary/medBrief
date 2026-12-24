@@ -56,11 +56,15 @@ npm -v     # should print 10.x or higher
 git --version
 ```
 
-### Step 2: Clone the project and run the minimal setup script
+### Step 2: Fork, clone, and run the minimal setup script
+1. Click **Fork** on [github.com/Jayant-Chaudhary/medBrief](https://github.com/Jayant-Chaudhary/medBrief) if you plan to open a pull request.
+2. Clone your fork (or clone the main repo directly just to explore):
 ```bash
-git clone https://github.com/Jayant-Chaudhary/health-on-project.git
-cd health-on-project
+git clone https://github.com/<your-username>/medBrief.git
+# Or main repo: git clone https://github.com/Jayant-Chaudhary/medBrief.git
+cd medBrief
 ```
+*(When submitting a PR, create a branch in your fork, push it, and open a PR targeting `master`.)*
 
 Run the setup script for your computer:
 
