@@ -77,7 +77,7 @@ describe('Appointments API', () => {
       expect(response.body).toMatchObject({ inviteEmailSent: false, inviteLink: 'http://localhost:5173/invite/tok' });
     });
 
-    it('links a returning patient straight away when their account exists', async () => {
+    it('leaves an existing patient unlinked (invited) when this clinician has not treated them yet', async () => {
       supabaseAdmin.auth.admin.listUsers.mockResolvedValue({
         data: { users: [{ id: 'patient-9', email: 'Patient@Example.com' }] },
         error: null,
@@ -85,16 +85,16 @@ describe('Appointments API', () => {
       const chains = mockTables(supabaseAdmin, {
         // authGuard's read, then the returning patient's profile lookup.
         profiles: [profileRow('clinician'), ok({ id: 'patient-9', role: 'patient' })],
-        // The "already treating?" check finds nothing, then the insert of the active appointment
-        appointments: [ok([]), ok({ id: 'appt-7', status: 'active' })],
+        // The "already treating?" check finds nothing, so the appointment stays invited.
+        appointments: [ok([]), ok({ id: 'appt-7', status: 'invited' })],
       });
 
       const response = await send('post', '/api/appointments').send(validPayload);
 
       expect(response.status).toBe(201);
-      expect(response.body).toMatchObject({ isReturningPatient: true, patientLinked: true });
+      expect(response.body).toMatchObject({ isReturningPatient: true, patientLinked: false });
       expect(chains.appointments[1].insert).toHaveBeenCalledWith(
-        expect.objectContaining({ patient_id: 'patient-9', status: 'active' })
+        expect.objectContaining({ patient_id: null, status: 'invited' })
       );
       expect(createAndSendInvite).toHaveBeenCalled();
     });
@@ -218,7 +218,7 @@ describe('Appointments API', () => {
       const chains = mockTables(supabaseAdmin, {
         profiles: profileRow('patient'),
         appointment_invites: [
-          ok([{ id: 'invite-1', appointment_id: 'appt-99' }]),
+          ok([{ id: 'invite-1', appointment_id: 'appt-99', expires_at: '2099-01-01T00:00:00Z' }]),
           ok([]),
         ],
         appointments: [
@@ -232,9 +232,35 @@ describe('Appointments API', () => {
       expect(response.status).toBe(200);
       expect(response.body).toHaveLength(1);
       expect(response.body[0]).toMatchObject({ id: 'appt-99' });
+      expect(chains.appointment_invites[0].gt).toHaveBeenCalledWith('expires_at', expect.any(String));
       expect(chains.appointments[0].update).toHaveBeenCalledWith(
         expect.objectContaining({ patient_id: mockUser.id, status: 'active' })
       );
+    });
+
+    it('ignores expired invites and escapes ilike wildcards in patient email', async () => {
+      supabaseAdmin.auth.getUser.mockResolvedValue({
+        data: { user: { id: 'patient-wild', email: 'a_b%c\\d@example.com' } },
+        error: null,
+      });
+      const chains = mockTables(supabaseAdmin, {
+        profiles: profileRow('patient'),
+        appointment_invites: [
+          ok([{ id: 'invite-expired', appointment_id: 'appt-expired', expires_at: '2020-01-01T00:00:00Z' }]),
+          ok([]),
+        ],
+        appointments: ok([]),
+      });
+
+      const response = await send('get', '/api/appointments');
+
+      expect(response.status).toBe(200);
+      expect(chains.appointment_invites[0].ilike).toHaveBeenCalledWith(
+        'patient_email',
+        'a\\_b\\%c\\\\d@example.com'
+      );
+      expect(chains.appointment_invites[0].gt).toHaveBeenCalledWith('expires_at', expect.any(String));
+      expect(chains.appointments[0].update).not.toHaveBeenCalled();
     });
   });
 
