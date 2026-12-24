@@ -1,10 +1,33 @@
+const crypto=require('node:crypto');
 const express=require('express');
 const {createDatabase,CommunityError}=require('./database');
 const {createInternalClient,wrap,safeErrors}=require('./internal');
 const {schemas,id}=require('./validation');
 
-function createCommunityRouter({db,identity,safety}) {
+function hashToken(token) {
+ return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+function createCommunityRouter({db,identity,safety,resolveCacheTtlMs=30000,tagsCacheTtlMs=15000}) {
  const router=express.Router();
+ const resolveCache=new Map();
+ let tagsCache=null;
+
+ const getCachedResolve=async token=>{
+  if(resolveCacheTtlMs<=0) return identity('/resolve',{token});
+  const key=hashToken(token);
+  const now=Date.now();
+  const hit=resolveCache.get(key);
+  if(hit && hit.expiresAt>now) return hit.value;
+  const value=await identity('/resolve',{token});
+  if(resolveCache.size>=500) {
+   const oldest=resolveCache.keys().next().value;
+   if(oldest!==undefined) resolveCache.delete(oldest);
+  }
+  resolveCache.set(key,{value,expiresAt:now+resolveCacheTtlMs});
+  return value;
+ };
+
  router.use((req,res,next)=>{
   const json=res.json.bind(res);
   const forbidden=new Set(['proof','community_id','communityId','auth_user_id','authUserId','author_id','subject_id','member_id','token_hash']);
@@ -15,11 +38,18 @@ function createCommunityRouter({db,identity,safety}) {
  });
  router.use((req,res,next)=>{res.set('Cache-Control','no-store'); const token=req.get('Authorization'); if(!token?.startsWith('Bearer ')) return res.status(401).json({error:'unauthorized'}); req.communityToken=token.slice(7); next();});
  router.get('/notice',wrap(async(req,res)=>res.json(await identity('/notice',{token:req.communityToken}))));
- router.post('/enrol',wrap(async(req,res)=>{if(typeof req.body.noticeVersion!=='string') throw new CommunityError(400,'invalid_notice'); await identity('/resolve',{token:req.communityToken,noticeVersion:req.body.noticeVersion}); res.json({enrolled:true});}));
- router.use((req,res,next)=>identity('/resolve',{token:req.communityToken}).then(({proof})=>{req.communityProof=proof; next();}).catch(next));
+ router.post('/enrol',wrap(async(req,res)=>{if(typeof req.body.noticeVersion!=='string') throw new CommunityError(400,'invalid_notice'); await identity('/resolve',{token:req.communityToken,noticeVersion:req.body.noticeVersion}); resolveCache.delete(hashToken(req.communityToken)); res.json({enrolled:true});}));
+ router.use((req,res,next)=>getCachedResolve(req.communityToken).then(({proof})=>{req.communityProof=proof; next();}).catch(next));
  const read=(path,op,map=()=>({}))=>router.get(path,wrap(async(req,res)=>res.json(await db('community_private.read_api',[req.communityProof,op,map(req)]))));
  const optional=value=>value===undefined?undefined:id.parse(value);
- read('/me','me'); read('/tags','tags');
+ read('/me','me');
+ router.get('/tags',wrap(async(req,res)=>{
+  const now=Date.now();
+  if(tagsCacheTtlMs>0 && tagsCache && tagsCache.expiresAt>now) return res.json(tagsCache.value);
+  const value=await db('community_private.read_api',[req.communityProof,'tags',{}]);
+  if(tagsCacheTtlMs>0) tagsCache={value,expiresAt:now+tagsCacheTtlMs};
+  res.json(value);
+ }));
  router.get('/username/status',wrap(async(req,res)=>res.json(await db('community_private.username_status',[req.communityProof]))));
  router.post('/username',wrap(async(req,res)=>{
   const args=schemas.username.parse(req.body);
@@ -33,7 +63,9 @@ function createCommunityRouter({db,identity,safety}) {
  router.post('/moderator/tags',wrap(async(req,res)=>{
   const args=require('zod').z.object({slug:require('zod').z.string().regex(/^[a-z0-9-]{1,60}$/),name:require('zod').z.string().min(1).max(80),active:require('zod').z.boolean()}).strict().parse(req.body);
   args.name=(await safety('/redact',{text:args.name})).text;
-  res.json(await db('community_private.manage_tags',[req.communityProof,args]));
+  const result=await db('community_private.manage_tags',[req.communityProof,args]);
+  tagsCache=null;
+  res.json(result);
  }));
  read('/posts','feed',req=>({tag:optional(req.query.tag),before:optional(req.query.before)}));
  router.get('/posts/mine',wrap(async(req,res)=>res.json(await db('community_private.own_posts',[req.communityProof]))));

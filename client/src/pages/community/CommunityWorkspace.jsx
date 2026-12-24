@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { request } from '../../services/apiClient';
+import { Skeleton } from '../../components/ui/Skeleton';
 
 const pendingKeys = new Map();
 const api = async (path, body) => {
@@ -14,26 +15,44 @@ export default function CommunityWorkspace() {
   const [notice, setNotice] = useState(null), [member, setMember] = useState(null);
   const [queue, setQueue] = useState([]), [cases, setCases] = useState([]), [alerts, setAlerts] = useState([]), [reveals, setReveals] = useState([]);
   const [selected, setSelected] = useState(null), [messages, setMessages] = useState([]), [revisions, setRevisions] = useState([]);
-  const [draft, setDraft] = useState(''), [reason, setReason] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false), [contact, setContact] = useState(null);
+  const [draft, setDraft] = useState(''), [reason, setReason] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false), [initialLoading, setInitialLoading] = useState(true), [threadLoading, setThreadLoading] = useState(false), [contact, setContact] = useState(null);
   const [reviewContext,setReviewContext]=useState(null), [singleReason,setSingleReason]=useState('');
   const expiry = useRef(null);
   async function run(task) { setBusy(true); setError(''); try { await task(); } catch { setError('The request could not be completed. Check your access or try again.'); } finally { setBusy(false); } }
   async function load() {
     const me = await api('/me'); setMember(me);
     if (!me.professional) return;
-    const own = await api('/professional/cases'); setCases(own);
-    // Assigned professionals may work their cases without being on the current roster.
-    setQueue(await api('/professional/queue').catch(() => []));
-    setAlerts(await api('/professional/alerts').catch(() => []));
-    setReveals(await api('/professional/reveals').catch(() => []));
+    // Fetch cases, queue, alerts, and reveals in parallel instead of sequentially.
+    const [own, nextQueue, nextAlerts, nextReveals] = await Promise.all([
+      api('/professional/cases'),
+      api('/professional/queue').catch(() => []),
+      api('/professional/alerts').catch(() => []),
+      api('/professional/reveals').catch(() => []),
+    ]);
+    setCases(own);
+    setQueue(nextQueue);
+    setAlerts(nextAlerts);
+    setReveals(nextReveals);
   }
   useEffect(() => { let live = true;
-    (async () => { try { const n = await api('/notice'); if (!live) return; setNotice(n); if (n.enabled) await load(); } catch { if (live) setError('Community access is unavailable. If you have not joined, review the consent notice.'); } })();
+    (async () => { try { const n = await api('/notice'); if (!live) return; setNotice(n); if (n.enabled) await load(); } catch { if (live) setError('Community access is unavailable. If you have not joined, review the consent notice.'); } finally { if (live) setInitialLoading(false); } })();
     return () => { live = false; clearTimeout(expiry.current); pendingKeys.clear(); };
   }, []);
   useEffect(() => { if (!member?.professional) return undefined; const timer=setInterval(()=>{if(!document.hidden) load().catch(()=>setError('Queue refresh failed. Please retry.'));},15000); return ()=>clearInterval(timer); }, [member?.professional]);
   useEffect(() => { const clear = () => { if (document.hidden) setContact(null); }; document.addEventListener('visibilitychange', clear); return () => document.removeEventListener('visibilitychange', clear); }, []);
-  async function open(item) { setSelected(item); setContact(null); setReason(''); setMessages(await api(`/care/threads/${item.threadId}/messages`)); setRevisions(await api(`/professional/cases/${item.id}/revisions`)); }
+  async function open(item) {
+    setSelected(item); setContact(null); setReason(''); setThreadLoading(true);
+    try {
+      const [nextMessages, nextRevisions] = await Promise.all([
+        api(`/care/threads/${item.threadId}/messages`),
+        api(`/professional/cases/${item.id}/revisions`),
+      ]);
+      setMessages(nextMessages);
+      setRevisions(nextRevisions);
+    } finally {
+      setThreadLoading(false);
+    }
+  }
   async function decision(id, value) {
     if (!reason.trim()) { setError('Write a reason for this decision.'); return; }
     const reassessed = window.confirm('Confirm you reviewed the latest response status and assessed whether this decision is still necessary.');
@@ -44,8 +63,9 @@ export default function CommunityWorkspace() {
   return <main className="min-h-screen bg-canvas p-6 text-ink"><div className="mx-auto max-w-6xl space-y-5">
     <header><h1 className="text-2xl font-semibold text-ink">Community care workspace</h1><p className="text-sm text-ink-soft">Private community review and outreach. Patient clinical records are separate.</p></header>
     {error && <p role="alert" className="rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/50 p-3 text-rose-800 dark:text-rose-300">{error}</p>}
-    {!notice?.enabled && <p className="text-ink-3">Community support is not configured for launch yet.</p>}
-    {notice?.enabled && !member && <section className="space-y-3 rounded-xl bg-surface border border-line p-5"><p className="text-ink">{notice.text}</p><button className={button} disabled={busy} onClick={() => run(async () => { await request('/api/community/enrol',{method:'POST',body:{noticeVersion:notice.version}}); await load(); })}>I understand and agree</button></section>}
+    {initialLoading && <div className="space-y-4"><Skeleton className="h-24 w-full rounded-xl" /><div className="grid gap-5 md:grid-cols-3"><Skeleton className="h-64 rounded-xl" /><Skeleton className="h-64 rounded-xl md:col-span-2" /></div></div>}
+    {!initialLoading && !notice?.enabled && <p className="text-ink-3">Community support is not configured for launch yet.</p>}
+    {!initialLoading && notice?.enabled && !member && <section className="space-y-3 rounded-xl bg-surface border border-line p-5"><p className="text-ink">{notice.text}</p><button className={button} disabled={busy} onClick={() => run(async () => { await request('/api/community/enrol',{method:'POST',body:{noticeVersion:notice.version}}); await load(); })}>I understand and agree</button></section>}
     {member && !member.professional && <p className="text-ink-2">This workspace requires a verified community doctor or therapist role.</p>}
     {member?.moderator && <TagManager />}
     {member?.professional && <>
@@ -66,7 +86,7 @@ export default function CommunityWorkspace() {
         {selected ? <>
           <h2 className="text-xl font-semibold text-ink">{selected.username}</h2><p className="text-sm text-ink-3">Response: {selected.respondedAt ? 'Received; assessment remains open' : 'Not recorded'}</p>
           <button className={button} disabled={busy} onClick={() => run(() => open(selected))}>Refresh conversation</button>
-          <div className="space-y-3">{messages.map(m => <article key={m.id} className="rounded-xl bg-surface border border-line p-4"><strong>{m.senderType === 'system' ? 'Care team' : m.username}</strong><p className="whitespace-pre-wrap text-ink mt-1">{m.body}</p></article>)}</div>
+          <div className="space-y-3">{threadLoading ? <><Skeleton className="h-20 w-full rounded-xl" /><Skeleton className="h-20 w-full rounded-xl" /></> : messages.map(m => <article key={m.id} className="rounded-xl bg-surface border border-line p-4"><strong>{m.senderType === 'system' ? 'Care team' : m.username}</strong><p className="whitespace-pre-wrap text-ink mt-1">{m.body}</p></article>)}</div>
           {messages.length >= 50 && <button className={button} onClick={() => run(async()=>setMessages([...messages,...await api(`/care/threads/${selected.threadId}/messages?before=${messages.at(-1).id}`)]))}>More messages</button>}
           <textarea className="w-full rounded-lg border border-line bg-surface p-3 text-ink placeholder-ink-3" value={draft} maxLength={10000} onChange={e=>setDraft(e.target.value)} placeholder="Write a private message" />
           <button className={button} disabled={busy || !draft.trim()} onClick={() => run(async () => { await api('/care/messages',{id:selected.threadId,body:draft}); setDraft(''); await open(selected); })}>Send private message</button>
