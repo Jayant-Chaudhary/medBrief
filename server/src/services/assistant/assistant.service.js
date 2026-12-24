@@ -24,7 +24,7 @@ const { listClinicianPatients } = require('../patientDirectory.service');
 const { nowInWords, wallClock, safeTimeZone } = require('./resolvers/datetime');
 const { redact, applyTokenBudget, classify, confirmGroup, describeElements, checkPageActions, checkAnswer, matchPageCommand, doneLine } = require('./pageSnapshot');
 
-const { planChecklist, checkDone, fallbackChecklist } = require('./agent/planner');
+const { planChecklist, planTrack, checkDone, fallbackChecklist } = require('./agent/planner');
 const { navigateRound } = require('./agent/navigator');
 const { validateAgentActions } = require('./agent/actions');
 
@@ -563,12 +563,22 @@ async function runAgentLoop({
   writtenState = [],
   memory = [],
   groundingMessage = message,
+  track = null,
+  now = Date.now,
 }) {
   let activeChecklist = Array.isArray(checklist) && checklist.length > 0 ? [...checklist] : [];
+  let plannedTrack = null;
   if (activeChecklist.length === 0) {
-    activeChecklist = await planChecklist(message, { provider, settings, memory });
+    const planned = await planTrack(message, { provider, settings, memory, route: currentPath, now });
+    activeChecklist = planned.checklist;
+    plannedTrack = planned.track;
   }
   execution.initializeChecklist(activeChecklist);
+  track = continuation.normalizeTrack(track || plannedTrack, activeChecklist, { now: now() });
+  const stop = (items, reason) => {
+    const stopped = execution.stop(items, reason, 'agent');
+    return { ...stopped, track: continuation.syncTrack(track, stopped.checklist, { now: now() }) };
+  };
 
   if (activeChecklist.length === 0) {
     return {
@@ -592,6 +602,7 @@ async function runAgentLoop({
       message: 'All done.',
       checklist: activeChecklist,
       note,
+      track: continuation.syncTrack(track, activeChecklist, { now: now() }),
       steps: [],
       source: 'agent',
       attempts: 1,
@@ -600,14 +611,14 @@ async function runAgentLoop({
 
   const hasOpenRecord = recordContext?.currentRecord?.kind || null;
   const navigation = require('./navigationRules').nextNavigation({ checklist: activeChecklist, message: groundingMessage, patients, currentPath, currentRecord: recordContext.currentRecord, clock });
-  if (navigation) return { ...navigation, checklist: activeChecklist, continue: true, source: 'agent', prerequisite: true, note };
-  let nav = await navigateRound({ message, checklist: activeChecklist, note, results, page: seen, onPage, clock, memory, hasOpenRecord, role, provider, settings });
+  if (navigation) return { ...navigation, checklist: activeChecklist, track: continuation.syncTrack(track, activeChecklist, { now: now() }), continue: true, source: 'agent', prerequisite: true, note };
+  let nav = await navigateRound({ message, checklist: activeChecklist, note, results, page: seen, onPage, clock, memory, hasOpenRecord, role, track, provider, settings });
   if (nav.status === 'done' && !nav.actions.length) {
     // One bounded retry; the model cannot certify its own execution.
-    nav = await navigateRound({ message, checklist: activeChecklist, note: 'Pending items require verified actions.', results, page: seen, onPage, clock, memory, hasOpenRecord, role, provider, settings });
+    nav = await navigateRound({ message, checklist: activeChecklist, note: 'Pending items require verified actions.', results, page: seen, onPage, clock, memory, hasOpenRecord, role, track, provider, settings });
   }
-  if (nav.status === 'ask') return { type: 'clarify', message: checkAnswer(nav.question, settings.maxAnswerChars) || 'Please specify the page, field, or patient.', checklist: activeChecklist, options: [], source: 'agent' };
-  if (!nav.actions.length) return execution.stop(activeChecklist, nav.status === 'cannot' ? 'the model could not produce a usable action' : 'no verified action completed it');
+  if (nav.status === 'ask') return { type: 'clarify', message: checkAnswer(nav.question, settings.maxAnswerChars) || 'Please specify the page, field, or patient.', checklist: activeChecklist, track: continuation.syncTrack(track, activeChecklist, { now: now() }), options: [], source: 'agent' };
+  if (!nav.actions.length) return stop(activeChecklist, nav.status === 'cannot' ? 'the model could not produce a usable action' : 'no verified action completed it');
 
   const validated = validateAgentActions(nav.actions.slice(0, 1), seen, groundingMessage, patients, role, { ...recordContext, writtenState, currentPath, onPage, clock });
 
@@ -615,6 +626,7 @@ async function runAgentLoop({
     return {
       ...validated.disambiguation,
       checklist: activeChecklist,
+      track: continuation.syncTrack(track, activeChecklist, { now: now() }),
       note: nav.note,
       continue: true,
       source: 'agent',
@@ -631,11 +643,18 @@ async function runAgentLoop({
   ];
   if (proposed.some(action => execution.matchingItem(activeChecklist, action) > currentItem)) {
     return {
-      type: 'run', checklist: activeChecklist, source: 'agent', continue: true, steps: [{
+      type: 'run', checklist: activeChecklist, track: continuation.syncTrack(track, activeChecklist, { now: now() }), source: 'agent', continue: true, steps: [{
         label: 'This page', page: { actions: [], refused: [{ name: activeChecklist[currentItem].text, reason: 'Complete the current checklist item before starting a later item.' }] },
       }]
     };
   }
+  const awaitingConfirm = proposed.some((action) =>
+    (action.op === 'press' && action.effect && action.effect !== 'ui') || action.risk === 'confirm');
+  track = continuation.syncTrack(track, activeChecklist, {
+    awaitingConfirm,
+    route: validated.navigationSteps[0]?.path || null,
+    now: now(),
+  });
 
   // Holds actions on this page when a step leaves it, and continues on the next page
   const moreRounds = round + 1 < (settings.maxRounds || config.maxRounds);
@@ -651,6 +670,7 @@ async function runAgentLoop({
       recordId: firstNav.recordId,
       recordTarget: firstNav.recordTarget,
       checklist: activeChecklist,
+      track,
       note: nav.note,
       ...(moreRounds ? { continue: true } : {}),
       source: 'agent',
@@ -686,6 +706,7 @@ async function runAgentLoop({
     type: steps.length > 0 ? 'run' : 'unsupported',
     steps,
     checklist: activeChecklist,
+    track,
     note: nav.note,
     ...(shouldContinue ? { continue: true } : {}),
     source: 'agent',
@@ -755,6 +776,11 @@ async function handleStep({
   settings = { ...config, ...settings, agentLoop: explicitAgentLoop };
   const canAgent = role === 'clinician' && settings.agentLoop === true;
   const saved = canAgent && mode === 'agent' ? continuation.read(continuationToken, userId, message) : null;
+  let track = saved ? continuation.normalizeTrack(saved.track, saved.checklist || [], { now: now() }) : null;
+  const stop = (items, reason) => {
+    const stopped = execution.stop(items, reason, 'agent');
+    return { ...stopped, track: continuation.syncTrack(track, stopped.checklist, { now: now() }) };
+  };
   if (mode && (!canAgent || mode !== 'agent' || !saved || saved.round !== round)) {
     return unsupported('none', 'This request has expired. Please start again.');
   }
@@ -764,18 +790,21 @@ async function handleStep({
     return unsupported('none', 'This patient choice has expired. Please ask again.');
   }
   const initialTime = saved?.startedAt ?? choiceState?.startedAt ?? startedAt ?? now();
-  if (!Number.isSafeInteger(initialTime) || initialTime > now()) return execution.stop(saved?.checklist || [{ text: message, done: false }], 'the request start time is invalid');
+  if (!Number.isSafeInteger(initialTime) || initialTime > now()) return stop(saved?.checklist || [{ text: message, done: false }], 'the request start time is invalid');
   const deadline = initialTime + settings.requestTimeoutMs;
   // On arrival at a form, discover its requested fields before an otherwise
   // successful navigation result could end the request.
   execution.prepareRequirements(saved?.checklist || [], currentPath, null, page, message);
   const verifiedResults = execution.acceptResults(saved, results);
   const verifiedChecklist = execution.applyResults(saved?.checklist || [], verifiedResults);
-  if (now() >= deadline) return execution.stop(verifiedChecklist.length ? verifiedChecklist : [{ text: message, done: false }], 'the request time limit was reached');
+  if (track || verifiedChecklist.length) {
+    track = continuation.syncTrack(track, verifiedChecklist, { results: verifiedResults, now: now() });
+  }
+  if (now() >= deadline) return stop(verifiedChecklist.length ? verifiedChecklist : [{ text: message, done: false }], 'the request time limit was reached');
   const requirementError = verifiedChecklist.find(item => item.requirementError)?.requirementError;
-  if (requirementError) return execution.stop(verifiedChecklist, requirementError);
-  if (verifiedChecklist.length && verifiedChecklist.every(c => c.done)) return { type: 'done', source: 'agent', checklist: verifiedChecklist, message: verifiedChecklist.map(c => '✓ ' + c.text).join('\n') };
-  if (round >= settings.maxRounds) return execution.stop(verifiedChecklist, 'the round limit was reached');
+  if (requirementError) return stop(verifiedChecklist, requirementError);
+  if (verifiedChecklist.length && verifiedChecklist.every(c => c.done)) return { type: 'done', source: 'agent', checklist: verifiedChecklist, track, message: verifiedChecklist.map(c => '✓ ' + c.text).join('\n') };
+  if (round >= settings.maxRounds) return stop(verifiedChecklist, 'the round limit was reached');
   provider = execution.boundProvider(provider, deadline, settings, now);
   const rawDirectory = directory;
   directory = id => execution.boundProvider({ complete: () => rawDirectory(id) }, deadline, settings, now).complete({});
@@ -792,22 +821,22 @@ async function handleStep({
     }
     if (!progressed) history.actions[r.fingerprint] = (history.actions[r.fingerprint] || 0) + 1;
   }
-  if (verifiedResults.some(r => r.result === 'cancelled')) return execution.stop(verifiedChecklist, 'confirmation was cancelled');
-  if (Object.values(history.pages).some(n => n >= settings.maxPageVisits)) return execution.stop(verifiedChecklist, 'the same page was reached repeatedly');
-  if (Object.values(history.actions).some(n => n >= settings.maxActionRepeats)) return execution.stop(verifiedChecklist, 'the same action repeated without progress');
+  if (verifiedResults.some(r => r.result === 'cancelled')) return stop(verifiedChecklist, 'confirmation was cancelled');
+  if (Object.values(history.pages).some(n => n >= settings.maxPageVisits)) return stop(verifiedChecklist, 'the same page was reached repeatedly');
+  if (Object.values(history.actions).some(n => n >= settings.maxActionRepeats)) return stop(verifiedChecklist, 'the same action repeated without progress');
   // Acknowledgment is deliberately model/network-free. The browser must paint
   // these verified ticks before requesting the next action. Keep the same round:
   // only issuing another action consumes a round, not acknowledging one.
   if (acknowledgeOnly) {
-    if (saved.pending?.length && !verifiedResults.length) return execution.stop(verifiedChecklist, 'the action result was not received');
+    if (saved.pending?.length && !verifiedResults.length) return stop(verifiedChecklist, 'the action result was not received');
     const writtenState = [...(saved.written || [])];
     for (const result of verifiedResults) {
       if (result.result === 'ok' && result.field && result.hash && !writtenState.some(w => w.field === result.field && w.hash === result.hash)) writtenState.push({ field: result.field, op: result.op, hash: result.hash });
     }
     return {
-      type: 'checkpoint', source: 'agent', checklist: verifiedChecklist, continue: true, mode: 'agent',
+      type: 'checkpoint', source: 'agent', checklist: verifiedChecklist, track, continue: true, mode: 'agent',
       continuationToken: continuation.issue(userId, message, {
-        ...saved, checklist: verifiedChecklist, pending: [], history, written: writtenState,
+        ...saved, checklist: verifiedChecklist, track, pending: [], history, written: writtenState,
         successes: [...new Set([...(saved.successes || []), ...verifiedResults.filter(r => r.result === 'ok').map(r => r.replay).filter(Boolean)])],
         feedback: [...(saved.feedback || []), ...verifiedResults],
       }),
@@ -1008,11 +1037,30 @@ async function handleStep({
     }
   }
 
+  function awaitingConfirmFor(reply) {
+    return Boolean((reply?.steps || []).some((step) =>
+      (step.press && step.press.effect && step.press.effect !== 'ui') ||
+      (step.page?.actions || []).some((action) => action.risk === 'confirm')));
+  }
+
   function finish(reply) {
+    const result = finishInner(reply);
+    if (!result || !result.checklist?.length) return result;
+    const finalTrack = result.track || track;
+    return finalTrack ? { ...result, track: finalTrack } : result;
+  }
+
+  function finishInner(reply) {
     const active = reply.checklist || verifiedChecklist;
+    track = continuation.syncTrack(track, active, {
+      results: verifiedResults,
+      awaitingConfirm: awaitingConfirmFor(reply),
+      route: reply.path || null,
+      now: now(),
+    });
     execution.prepareRequirements(active, currentPath, current, seen, followUp?.expandedMessage || message);
     const requirementError = active.find(item => item.requirementError)?.requirementError;
-    if (requirementError) return execution.stop(active, requirementError);
+    if (requirementError) return stop(active, requirementError);
     const patientError = require('./patientScope').patientScopeError(reply, currentPath, current, patients, followUp?.expandedMessage || message);
     if (patientError) {
       const prerequisite = canAgent && require('./patientScope').patientPrerequisite(active, followUp?.expandedMessage || message, patients, currentPath);
@@ -1033,7 +1081,7 @@ async function handleStep({
       replayed = true; return true;
     }
     if (reply.type === 'navigate' && !reply.prerequisite && omitReplay(reply)) reply = { ...reply, type: 'run', steps: [] };
-    if (writtenState.length >= settings.maxWrittenEntries) return execution.stop(active, 'the write limit was reached');
+    if (writtenState.length >= settings.maxWrittenEntries) return stop(active, 'the write limit was reached');
     for (const step of reply.steps || []) {
       if (step.path && omitReplay({ ...step, op: step.op || 'go' })) delete step.path;
       if (step.press && omitReplay({ ...step.press, op: 'press' })) delete step.press;
@@ -1078,20 +1126,26 @@ async function handleStep({
       if (index < 0) index = active.findIndex(c => !c.done);
       if (index >= 0) reasons[index] = refused.reason;
     }
-    if (refusedOnly && refusedRounds >= settings.maxRefusedRounds) return execution.stop(active, reasons);
+    if (refusedOnly && refusedRounds >= settings.maxRefusedRounds) return stop(active, reasons);
     if (replayed && active.length && active.every(c => c.done)) return { type: 'done', checklist: active, source: 'agent', steps: [], message: 'Completed.' };
-    if (now() >= deadline) return execution.stop(active.length ? active : [{ text: message, done: false }], 'the request time limit was reached');
+    if (now() >= deadline) return stop(active.length ? active : [{ text: message, done: false }], 'the request time limit was reached');
     if (!canAgent || (!reply.continue && reply.source !== 'agent')) return reply;
     if (!['run', 'navigate', 'choose'].includes(reply.type)) return reply;
     const checklist = active.length ? active : [{ text: message, done: false }];
     // Always collect the last action's result before declaring completion.
     reply.continue = true;
     const pending = execution.pendingActions(reply, checklist, round, currentPath, current, seen, followUp?.expandedMessage || message);
+    track = continuation.syncTrack(track, checklist, {
+      results: verifiedResults,
+      awaitingConfirm: awaitingConfirmFor(reply),
+      route: reply.path || null,
+      now: now(),
+    });
     // Execution bindings stay in signed state; public checklist items retain
     // the existing display contract for clients and tab memory.
     return {
-      ...reply, checklist: checklist.map(({ text, done, reason }) => ({ text, done, ...(reason && { reason }) })), mode: 'agent', continuationToken: continuation.issue(userId, message, {
-        round: round + 1, startedAt: initialTime, checklist, pending, history, originRecord: origin, written: writtenState, successes: [...new Set(successes)], refusedRounds, reasons, feedback: refusals.map(r => ({ ...r, result: 'refused' })),
+      ...reply, checklist: checklist.map(({ text, done, reason }) => ({ text, done, ...(reason && { reason }) })), track, mode: 'agent', continuationToken: continuation.issue(userId, message, {
+        round: round + 1, startedAt: initialTime, checklist, track, pending, history, originRecord: origin, written: writtenState, successes: [...new Set(successes)], refusedRounds, reasons, feedback: refusals.map(r => ({ ...r, result: 'refused' })),
       })
     };
   }
@@ -1104,7 +1158,8 @@ async function handleStep({
     return finish(await runAgentLoop({
       message: activeMsg, groundingMessage: groundingMsg, memory: cleanMemory, role, userId, timeZone, currentPath, page,
       round, progress, checklist: initialChecklist, note, results: [...verifiedResults, ...(saved?.feedback || [])], pageHash,
-      provider, directory, settings, clock, onPage, seen, patients, recordContext: { originRecord: origin, currentRecord: activeCurrent }, writtenState
+      provider, directory, settings, clock, onPage, seen, patients, recordContext: { originRecord: origin, currentRecord: activeCurrent }, writtenState,
+      track, now
     }));
   }
   if (isPhase6Agent || isMulti) return agent();

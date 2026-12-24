@@ -242,10 +242,11 @@ function prepareRequirements(checklist, path, record, snapshot, message = '') {
     }
   }
 }
-function stop(checklist, reason, source = 'agent') {
+function stop(checklist, reason, source = 'agent', track = null) {
   const reasonFor = (c, i) => typeof reason === 'object' ? (reason[i] || 'not reached') : reason;
   return {
     type: 'unsupported', source, steps: [], checklist: checklist.map((c,i) => c.done ? c : { ...c, reason: reasonFor(c,i) }),
+    ...(track && { track }),
     message: checklist.map((c,i) => c.done ? `✓ ${c.text}` : `Couldn't: ${c.text} because ${reasonFor(c,i)}`).join('\n') || `Couldn't complete this request because ${reason}`
   };
 }

@@ -1,4 +1,5 @@
 import { recordPath } from './recordContext';
+import { TRACK_STATUS, createTrack, normalizeTrack, updateStepStatus } from './trackState';
 /**
  * Carries out a plan from the server, one step at a time: open the page, fill
  * the page's declared controls, press at most one of its declared buttons.
@@ -24,24 +25,53 @@ import { recordPath } from './recordContext';
  * @param {string} [io.pageId] - names the open page in the action log
  * @returns {Promise<'done'|'stopped'|'cancelled'|'failed'>}
  */
-export async function runPlan(plan, io, { stepDelayMs = 500 } = {}) {
-  for (let i = 0; i < plan.length; i += 1) {
-    if (io.stopped()) return 'stopped';
+export async function runPlan(plan, io, options = {}) {
+  const { outcome } = await runPlanTracked(plan, io, options);
+  return outcome;
+}
+
+/**
+ * Tracked variant: returns the outcome, cursor and per-step statuses so the
+ * caller can retry only the step that failed or was cancelled.
+ */
+export async function runPlanTracked(plan, io, { stepDelayMs = 500, startIndex = null, track: initialTrack = null } = {}) {
+  let track = normalizeTrack(initialTrack || createTrack(plan), plan);
+  const setStatus = (index, status, meta = {}) => {
+    track = updateStepStatus(track, index, status, meta);
+    io.onStepStatus?.(index, status, { ...meta, track });
+  };
+  const resumeIndex = Number.isInteger(startIndex)
+    ? startIndex
+    : Number.isInteger(initialTrack?.currentStepIndex) ? initialTrack.currentStepIndex : 0;
+  const start = Math.max(0, Math.min(resumeIndex, plan.length));
+  for (let i = start; i < plan.length; i += 1) {
+    if (io.stopped()) {
+      setStatus(i, TRACK_STATUS.IN_PROGRESS);
+      return { outcome: 'stopped', track, stepIndex: i };
+    }
     const { state, fill, press, page } = plan[i];
     const path = plan[i].recordTarget ? recordPath(plan[i].recordTarget) : plan[i].path;
     const result = {};
+    setStatus(i, TRACK_STATUS.IN_PROGRESS, { route: path });
     // No path: the page is already open, and what the user chose on it stays.
     if (path) {
       io.navigate(path, state);
       const arrived = io.arrive ? await io.arrive(path) : false;
       io.record?.({ actionId: plan[i].actionId, result: arrived ? 'ok' : 'no_change' });
-      if (io.arrive && !arrived) return 'failed';
+      if (io.arrive && !arrived) {
+        setStatus(i, TRACK_STATUS.FAILED);
+        return { outcome: 'failed', track, stepIndex: i };
+      }
+      setStatus(i, TRACK_STATUS.IN_PROGRESS, { route: path });
     }
     for (const refused of page?.refused || []) io.record?.({ actionId: refused.actionId, result: 'refused' });
 
     if (page) {
-      const outcome = await runPageActions(page.actions, io, i, result);
-      if (outcome !== 'done') return outcome;
+      const outcome = await runPageActions(page.actions, io, i, result, (status) => setStatus(i, status));
+      if (outcome !== 'done') {
+        setStatus(i, outcome === 'cancelled' ? TRACK_STATUS.AWAITING_CONFIRM : outcome === 'stopped' ? TRACK_STATUS.IN_PROGRESS : TRACK_STATUS.FAILED);
+        return { outcome, track, stepIndex: i };
+      }
     }
 
     let actions = null;
@@ -53,32 +83,45 @@ export async function runPlan(plan, io, { stepDelayMs = 500 } = {}) {
         const boundContext = JSON.stringify(actions.context?.() ?? null);
         const registered = actions;
         actions = { ...registered, contextStillValid: () => JSON.stringify(registered.context?.() ?? null) === boundContext };
-
       } catch {
         if (fill) for (const id of Object.values(fill.actionIds || {})) io.record?.({ actionId: id, result: 'not_found' });
         if (press) io.record?.({ actionId: press.actionId, result: 'not_found' });
         result[fill ? 'fill' : 'press'] = 'failed';
         io.progress(i, result);
-        return 'failed';
+        setStatus(i, TRACK_STATUS.FAILED);
+        return { outcome: 'failed', track, stepIndex: i };
       }
     }
 
     if (fill) {
-      if (io.stopped()) return 'stopped';
-      const outcome = await fillFields(actions, fill, io, i, result);
-      if (outcome !== 'done') return outcome;
+      if (io.stopped()) {
+        setStatus(i, TRACK_STATUS.IN_PROGRESS);
+        return { outcome: 'stopped', track, stepIndex: i };
+      }
+      const outcome = await fillFields(actions, fill, io, i, result, (status) => setStatus(i, status));
+      if (outcome !== 'done') {
+        setStatus(i, outcome === 'cancelled' ? TRACK_STATUS.AWAITING_CONFIRM : outcome === 'stopped' ? TRACK_STATUS.IN_PROGRESS : TRACK_STATUS.FAILED);
+        return { outcome, track, stepIndex: i };
+      }
     }
 
     if (press) {
-      if (io.stopped()) return 'stopped';
-      const outcome = await pressButton(actions, press, io, i, result);
-      if (outcome !== 'done') return outcome;
+      if (io.stopped()) {
+        setStatus(i, TRACK_STATUS.IN_PROGRESS);
+        return { outcome: 'stopped', track, stepIndex: i };
+      }
+      const outcome = await pressButton(actions, press, io, i, result, (status) => setStatus(i, status));
+      if (outcome !== 'done') {
+        setStatus(i, outcome === 'cancelled' ? TRACK_STATUS.AWAITING_CONFIRM : outcome === 'stopped' ? TRACK_STATUS.IN_PROGRESS : TRACK_STATUS.FAILED);
+        return { outcome, track, stepIndex: i };
+      }
     }
 
     io.progress(i, result);
+    setStatus(i, TRACK_STATUS.DONE, { route: path || null });
     if (i < plan.length - 1) await io.pause(stepDelayMs);
   }
-  return 'done';
+  return { outcome: 'done', track, stepIndex: plan.length };
 }
 
 // Logged when the user confirms fields that save as soon as they are filled.
@@ -128,7 +171,7 @@ function cardFor(group) {
   };
 }
 
-async function runPageActions(actions, io, index, result) {
+async function runPageActions(actions, io, index, result, onStatus) {
   result.page = [];
   const show = () => io.progress(index, { ...result, page: [...result.page] });
   for (let j = 0; j < actions.length;) {
@@ -140,6 +183,7 @@ async function runPageActions(actions, io, index, result) {
     }
     const confirming = actions[j].risk === 'confirm';
     if (confirming) {
+      onStatus?.(TRACK_STATUS.AWAITING_CONFIRM);
       group.forEach((_, k) => { result.page[j + k] = 'confirming'; });
       show();
       const yes = await io.confirm(cardFor(group));
@@ -151,6 +195,7 @@ async function runPageActions(actions, io, index, result) {
         return 'cancelled';
       }
       io.report(io.pageId, PAGE_ACTION, 'confirmed');
+      onStatus?.(TRACK_STATUS.IN_PROGRESS);
     }
     for (let k = 0; k < group.length; k += 1) {
       if (io.stopped()) return 'stopped';
@@ -158,11 +203,13 @@ async function runPageActions(actions, io, index, result) {
         const actual = await io.pageAction(group[k]);
         io.record?.({ actionId: group[k].actionId, result: actual?.result || 'no_change' });
         if (actual && actual.result !== 'ok') {
+          onStatus?.(TRACK_STATUS.FAILED);
           result.page[j + k] = 'failed'; show(); return 'failed';
         }
       } catch (err) {
         io.record?.({ actionId: group[k].actionId, result: 'refused' });
         if (confirming) io.report(io.pageId, PAGE_ACTION, 'failed', err?.code || 'PAGE_ACTION_FAILED');
+        onStatus?.(TRACK_STATUS.FAILED);
         result.page[j + k] = 'failed';
         show();
         return 'failed';
@@ -182,22 +229,25 @@ async function runPageActions(actions, io, index, result) {
  * Fills the page's controls. Where the page says these fields save the moment
  * they change (a patient's record), the user confirms them first.
  */
-async function fillFields(actions, fill, io, index, result) {
+async function fillFields(actions, fill, io, index, result, onStatus) {
   if (io.stopped() || actions.contextStillValid?.() === false) return 'stopped';
   const gate = actions.confirmFill?.(fill.fields);
   if (gate?.ids?.length) {
     const rows = (fill.filled || []).filter((f) => gate.ids.includes(f.id)).map(({ label, value }) => ({ label, value }));
     result.fill = 'confirming';
     io.progress(index, { ...result });
+    onStatus?.(TRACK_STATUS.AWAITING_CONFIRM);
     const yes = await io.confirm({ label: 'Save to record', rows, sideEffect: gate.sideEffect, changed: false });
     if (!yes || io.stopped()) {
       for (const id of Object.values(fill.actionIds || {})) io.record?.({ actionId: id, result: 'cancelled' });
       io.report(fill.page, SAVE_DETAILS, 'cancelled');
+      onStatus?.(TRACK_STATUS.AWAITING_CONFIRM);
       result.fill = 'cancelled';
       io.progress(index, result);
       return 'cancelled';
     }
     io.report(fill.page, SAVE_DETAILS, 'confirmed');
+    onStatus?.(TRACK_STATUS.IN_PROGRESS);
   }
 
   if (io.stopped() || actions.contextStillValid?.() === false) return 'stopped';
@@ -211,6 +261,7 @@ async function fillFields(actions, fill, io, index, result) {
   } catch {
     for (const id of Object.values(fill.actionIds || {})) io.record?.({ actionId: id, result: 'refused' });
     if (gate?.ids?.length) io.report(fill.page, SAVE_DETAILS, 'failed', 'FILL_FAILED');
+    onStatus?.(TRACK_STATUS.FAILED);
     result.fill = 'failed';
     io.progress(index, result);
     return 'failed';
@@ -229,8 +280,9 @@ async function fillFields(actions, fill, io, index, result) {
   return 'done';
 }
 
-async function pressButton(actions, press, io, index, result) {
+async function pressButton(actions, press, io, index, result, onStatus) {
   const fail = (state = 'failed') => {
+    onStatus?.(TRACK_STATUS.FAILED);
     io.record?.({ actionId: press.actionId, result: state === 'unavailable' ? 'disabled' : 'refused' });
     result.press = state;
     io.progress(index, result);
@@ -262,10 +314,12 @@ async function pressButton(actions, press, io, index, result) {
     const rows = actions.summary(press.id);
     result.press = 'confirming';
     io.progress(index, { ...result });
+    onStatus?.(TRACK_STATUS.AWAITING_CONFIRM);
     const yes = await io.confirm({ label: press.label, rows, sideEffect: press.sideEffect, changed });
     if (!yes || io.stopped()) {
       io.record?.({ actionId: press.actionId, result: 'cancelled' });
       io.report(press.page, press.id, 'cancelled');
+      onStatus?.(TRACK_STATUS.AWAITING_CONFIRM);
       result.press = 'cancelled';
       io.progress(index, result);
       return 'cancelled';
@@ -278,6 +332,7 @@ async function pressButton(actions, press, io, index, result) {
 
   if (io.stopped() || actions.contextStillValid?.() === false) return 'stopped';
   io.report(press.page, press.id, 'confirmed');
+  onStatus?.(TRACK_STATUS.IN_PROGRESS);
   let ok;
   const before = io.capture?.();
   try {
