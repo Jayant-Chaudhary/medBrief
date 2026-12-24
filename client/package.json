@@ -9,7 +9,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "start": "serve -s dist -l tcp://0.0.0.0:${PORT:-3000}"
+    "start": "serve -s dist -l tcp://0.0.0.0:${PORT:-3000}",
+    "bench:community": "node scripts/bench-community-load.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",
