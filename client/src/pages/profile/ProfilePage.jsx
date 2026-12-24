@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { User, Save, LogOut } from 'lucide-react';
+import { User, Save, LogOut, Bell } from 'lucide-react';
 import { useAuthContext } from '../../context/AuthContext';
 import { usePatientContext } from '../../context/PatientContext';
 import { useToast } from '../../context/ToastContext';
@@ -151,6 +151,8 @@ export default function ProfilePage() {
         <div className="space-y-6">
           <VitalsCard canEditWeight />
 
+          <ReminderPreferencesCard />
+
           <Card className="p-6">
             <h3 className="font-bold text-lg text-ink mb-1">Sign out</h3>
             <p className="text-sm text-ink-soft mb-4">End your session on this device.</p>
@@ -168,5 +170,63 @@ export default function ProfilePage() {
         </div>
       </div>
     </div>
+  );
+}
+
+const REMINDER_PREFS_KEY = 'medbrief_web_reminder_prefs';
+
+function ReminderPreferencesCard() {
+  const { showToast } = useToast();
+  const [prefs, setPrefs] = useState(() => {
+    try {
+      const saved = localStorage.getItem(REMINDER_PREFS_KEY);
+      return saved
+        ? JSON.parse(saved)
+        : { weeklyCheckin: true, preVisit: true, careInbox: true };
+    } catch {
+      return { weeklyCheckin: true, preVisit: true, careInbox: true };
+    }
+  });
+
+  const toggle = (key) => {
+    setPrefs((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        localStorage.setItem(REMINDER_PREFS_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      showToast('Reminder preferences updated.');
+      return next;
+    });
+  };
+
+  return (
+    <Card className="p-6 space-y-4">
+      <div className="flex items-center gap-2">
+        <Bell size={18} className="text-primary" />
+        <h3 className="font-bold text-lg text-ink">Reminder Preferences</h3>
+      </div>
+      <p className="text-xs text-ink-soft">
+        Choose which in-app reminders you want to see on this browser.
+      </p>
+      <div className="space-y-3">
+        {[
+          { key: 'weeklyCheckin', label: 'Weekly prenatal check-in nudges' },
+          { key: 'preVisit', label: 'Upcoming appointment prep reminders' },
+          { key: 'careInbox', label: 'Community care inbox alerts' },
+        ].map((item) => (
+          <label key={item.key} className="flex items-center justify-between gap-3 cursor-pointer">
+            <span className="text-sm text-ink">{item.label}</span>
+            <input
+              type="checkbox"
+              checked={Boolean(prefs[item.key])}
+              onChange={() => toggle(item.key)}
+              className="h-4 w-4 accent-primary rounded"
+            />
+          </label>
+        ))}
+      </div>
+    </Card>
   );
 }
