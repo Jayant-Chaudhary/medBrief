@@ -1,5 +1,6 @@
 const supabaseAdmin = require('../config/supabaseAdminClient');
 const { assertAppointmentAccess, assertRowAccessViaAppointment } = require('../services/access.service');
+const { isValidStoragePath } = require('../validators/storagePath.validator');
 const {
   PRESCRIPTIONS_BUCKET,
   createSignedUrl,
@@ -44,6 +45,15 @@ async function addPrescription(req, res, next) {
 
     const access = await assertAppointmentAccess(appointmentId, req.user);
     if (!access.ok) return res.status(access.status).json({ error: access.error });
+
+    const ownerId = access.appointment.patient_id;
+    if (!ownerId) {
+      return res.status(409).json({ error: 'The patient has not accepted their invite yet' });
+    }
+
+    if (!isValidStoragePath(storagePath, ownerId)) {
+      return res.status(403).json({ error: 'Not authorized for this storage path' });
+    }
 
     const { data, error } = await supabaseAdmin
       .from('prescriptions')
