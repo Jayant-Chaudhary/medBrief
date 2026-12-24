@@ -160,11 +160,13 @@ describe('Device Metrics & Health Connect Integration API', () => {
 
   describe('GET /api/checkin/device-metrics/trajectory', () => {
     it('computes trajectory and flags tachycardia & mobility reduction', async () => {
+      const daysAgo = (n) => new Date(Date.now() - n * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+
       // Mock historical records showing a drop in steps and tachycardia
       const sampleRecords = [
         {
           id: 'm1',
-          metric_date: '2026-11-03',
+          metric_date: daysAgo(1),
           steps: 2100,
           resting_heart_rate: 104,
           sleep_minutes: 300, // 5 hours
@@ -174,7 +176,7 @@ describe('Device Metrics & Health Connect Integration API', () => {
         },
         {
           id: 'm2',
-          metric_date: '2026-11-02',
+          metric_date: daysAgo(2),
           steps: 2200,
           resting_heart_rate: 102,
           sleep_minutes: 320,
@@ -185,7 +187,7 @@ describe('Device Metrics & Health Connect Integration API', () => {
         // Prior week records (higher baseline steps)
         {
           id: 'm3',
-          metric_date: '2026-10-25',
+          metric_date: daysAgo(9),
           steps: 6500,
           resting_heart_rate: 75,
           sleep_minutes: 450,
@@ -195,7 +197,7 @@ describe('Device Metrics & Health Connect Integration API', () => {
         },
         {
           id: 'm4',
-          metric_date: '2026-10-24',
+          metric_date: daysAgo(10),
           steps: 6200,
           resting_heart_rate: 74,
           sleep_minutes: 460,
