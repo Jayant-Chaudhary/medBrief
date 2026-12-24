@@ -49,6 +49,14 @@ const memoryChecklistItemSchema = z.object({
   reason: label(160).optional(),
 });
 
+const trackSummarySchema = z.object({
+  trackId: label(80),
+  currentStepIndex: z.number().int().min(0).max(8),
+  stepStatuses: z.array(z.enum(['pending', 'in_progress', 'awaiting_confirm', 'done', 'failed', 'skipped'])).max(8),
+  lastConfirmedRoute: label(160).nullable().optional(),
+  updatedAt: z.number().int().nonnegative().optional(),
+});
+
 const memoryItemSchema = z.object({
   message: label(config.maxMessageChars),
   patient: z.object({
@@ -61,6 +69,7 @@ const memoryItemSchema = z.object({
   }).nullable().optional(),
   page: label(80).nullable().optional(),
   checklist: z.array(memoryChecklistItemSchema).max(8).optional(),
+  track: trackSummarySchema.optional(),
   at: z.number().int().nonnegative().optional(),
 });
 

@@ -8,7 +8,8 @@ import { useAssistantBridge } from './AssistantBridge.jsx';
 import { createRequestControl } from './requestControl';
 import { showVerifiedProgress } from './sequentialProgress';
 import { settlePage, pageIsLoading } from './settlePage';
-import { runPlan } from './planRunner';
+import { runPlanTracked } from './planRunner';
+import { TRACK_STATUS, createTrack, normalizeTrack, updateStepStatus, nextStepIndex } from './trackState';
 import { readPage } from './pageReader';
 import { executeAction } from './pageActions';
 import { readRecord, rememberRecord, recordPath, hashWrittenValue } from './recordContext';
@@ -327,15 +328,36 @@ export default function AssistantDock({ enabled = ENABLED }) {
     return settlePage({ quietMs: uiTiming.current.settleQuietMs, timeoutMs: uiTiming.current.settleTimeoutMs, signal });
   }
 
+  /** Collects the verified field hashes from a finished plan, for the next round. */
+  async function writtenAfter(reply, actionResults, written = []) {
+    const nextWritten = [...written];
+    for (const action of (reply.steps || []).flatMap(step => step.page?.actions || [])) {
+      if (!action.field || !actionResults.some(r => r.actionId === action.actionId && r.result === 'ok')) continue;
+      const hash = await hashWrittenValue(action.value);
+      if (!nextWritten.some(w => w.field === action.field && w.hash === hash)) nextWritten.push({ field: action.field, op: action.op, hash });
+    }
+    for (const step of reply.steps || []) {
+      for (const item of step.fill?.filled || []) {
+        const actionId = step.fill.actionIds?.[item.id];
+        const rawVal = step.fill.fields?.[item.id] ?? item.value;
+        if (!item.field || !actionResults.some(r => r.actionId === actionId && r.result === 'ok')) continue;
+        const hash = await hashWrittenValue(rawVal);
+        if (!nextWritten.some(w => w.field === item.field && w.hash === hash)) nextWritten.push({ field: item.field, op: 'fill', hash });
+      }
+    }
+    return nextWritten;
+  }
+
   /** Runs the plan step by step, so the user sees each page open and each field fill. */
-  async function execute(plan, entryId, requestId, names = new Map()) {
+  async function execute(plan, entryId, requestId, names = new Map(), { startIndex = 0, track: initialTrack = null } = {}) {
     const control = requestControl(requestId);
     const pageScope = () => JSON.stringify([pathRef.current, readRecord(window.location, bridge)]);
     const expectedScope = pageScope();
     const actionResults = [];
     const results = [];
-    update(entryId, { running: true, progress: 0, results: [] });
-    const outcome = await runPlan(plan, {
+    let track = normalizeTrack(initialTrack || createTrack(plan), plan);
+    update(entryId, { running: true, progress: startIndex, results: [], plan, names, planTrack: track, trackOutcome: null });
+    const tracked = await runPlanTracked(plan, {
       pageId: pageIdOf(pathRef.current),
       // Acts only if the element still has the label it had when the page was read.
       pageAction: (action) => {
@@ -382,10 +404,15 @@ export default function AssistantDock({ enabled = ENABLED }) {
         results[index] = result;
         update(entryId, { progress: index + 1, results: [...results] });
       },
+      onStepStatus: (index, status, meta) => {
+        track = meta.track || track;
+        update(entryId, { planTrack: track, trackStepIndex: index, trackStatus: status });
+      },
       stopped: () => stopped.current.has(requestId) || control.stopped(),
-    }, { stepDelayMs: STEP_DELAY_MS });
-    update(entryId, { running: false, waiting: true, confirm: null, outcome });
-    return { outcome, actionResults };
+    }, { stepDelayMs: STEP_DELAY_MS, startIndex, track });
+    track = tracked.track;
+    update(entryId, { running: false, waiting: true, confirm: null, outcome: tracked.outcome, planTrack: track, trackOutcome: tracked.outcome, failedStepIndex: tracked.outcome === 'done' ? null : tracked.stepIndex, actionResults: [...actionResults] });
+    return { outcome: tracked.outcome, actionResults, track };
   }
 
   /**
@@ -428,7 +455,7 @@ export default function AssistantDock({ enabled = ENABLED }) {
     // Earlier rounds belong to the same request. Show the latest verified
     // checklist on every card instead of leaving old copies unticked.
     setSteps(current => current.map(entry => entry.requestId === requestId
-      ? { ...entry, checklist: currentChecklist, ...(entry.id === id ? { reply, names, note: currentNote } : {}) }
+      ? { ...entry, checklist: currentChecklist, serverTrack: reply.track || entry.serverTrack, ...(entry.id === id ? { reply, names, note: currentNote } : {}) }
       : entry));
 
     // Paint the plan before executing it; patient choices wait for a selection.
@@ -438,9 +465,12 @@ export default function AssistantDock({ enabled = ENABLED }) {
 
     let outcome = 'done';
     let actionResults = [];
+    let planTrack = null;
     if (reply.type === 'navigate') {
       const targetPath = reply.recordTarget ? recordPath(reply.recordTarget) : reply.path;
       if (!targetPath) { control.stop('INVALID_TARGET'); return; }
+      const navPlan = [{ path: targetPath, state: reply.state, label: reply.label, actionId: reply.actionId }];
+      planTrack = createTrack(navPlan);
       if (reply.state) {
         update(id, { chosen: targetPath });
         navigate(targetPath, { state: reply.state });
@@ -448,25 +478,20 @@ export default function AssistantDock({ enabled = ENABLED }) {
       const settled = await waitForSettle(control.signal);
       const arrived = settled && window.location.pathname + window.location.search === targetPath && !pageIsLoading();
       actionResults = [{ actionId: reply.actionId, result: arrived ? 'ok' : 'no_change' }];
+      planTrack = updateStepStatus(planTrack, 0, arrived ? TRACK_STATUS.DONE : TRACK_STATUS.FAILED, { route: targetPath, actionId: reply.actionId });
+      update(id, { plan: navPlan, planTrack, outcome: arrived ? 'done' : 'failed', trackOutcome: arrived ? 'done' : 'failed', failedStepIndex: arrived ? null : 0 });
+      if (!arrived) return;
     } else if (reply.type === 'run') {
-      ({ outcome, actionResults } = await execute(reply.steps, id, requestId, names));
+      const executed = await execute(reply.steps, id, requestId, names);
+      outcome = executed.outcome;
+      actionResults = executed.actionResults;
+      planTrack = executed.track;
     }
     if (control.stopped()) return;
-    const nextWritten = [...written];
-    for (const action of (reply.steps || []).flatMap(step => step.page?.actions || [])) {
-      if (!action.field || !actionResults.some(r => r.actionId === action.actionId && r.result === 'ok')) continue;
-      const hash = await hashWrittenValue(action.value);
-      if (!nextWritten.some(w => w.field === action.field && w.hash === hash)) nextWritten.push({ field: action.field, op: action.op, hash });
-    }
-    for (const step of reply.steps || []) {
-      for (const item of step.fill?.filled || []) {
-        const actionId = step.fill.actionIds?.[item.id];
-        const rawVal = step.fill.fields?.[item.id] ?? item.value;
-        if (!item.field || !actionResults.some(r => r.actionId === actionId && r.result === 'ok')) continue;
-        const hash = await hashWrittenValue(rawVal);
-        if (!nextWritten.some(w => w.field === item.field && w.hash === hash)) nextWritten.push({ field: item.field, op: 'fill', hash });
-      }
-    }
+    // A failed or cancelled step stays exactly where it is. Continuing would
+    // either repeat completed work or save something the user did not confirm.
+    if (outcome !== 'done') return;
+    const nextWritten = await writtenAfter(reply, actionResults, written);
     await continueAfter(reply, outcome, {
       message,
       requestId,
@@ -539,7 +564,8 @@ export default function AssistantDock({ enabled = ENABLED }) {
       publish: () => setSteps(current => {
         const lastId = current.filter(entry => entry.requestId === requestId).at(-1)?.id;
         return current.map(entry => entry.requestId === requestId ? {
-          ...entry, checklist: verifiedChecklist, waiting: entry.id === lastId && Boolean(receipt.continue),
+          ...entry, checklist: verifiedChecklist, serverTrack: receipt.track || entry.serverTrack,
+          waiting: entry.id === lastId && Boolean(receipt.continue),
           ...(entry.id === lastId && !receipt.continue ? { reply: receipt } : {}),
         } : entry);
       }),
@@ -573,8 +599,41 @@ export default function AssistantDock({ enabled = ENABLED }) {
     }
     const reply = { ...entry.reply, type: 'run', steps: option.steps };
     update(entry.id, { reply, progress: 0, chosen: true });
-    const { outcome, actionResults } = await execute(option.steps, entry.id, entry.requestId, entry.names);
-    await continueAfter(reply, outcome, { ...entry, results: actionResults });
+    const executed = await execute(option.steps, entry.id, entry.requestId, entry.names);
+    update(entry.id, { planTrack: executed.track, trackOutcome: executed.outcome });
+    if (executed.outcome !== 'done') return;
+    const nextWritten = await writtenAfter(reply, executed.actionResults, entry.written || []);
+    await continueAfter(reply, executed.outcome, { ...entry, results: executed.actionResults, written: nextWritten });
+  }
+
+  /** Re-runs only the step that failed or was cancelled, then resumes the request. */
+  async function retry(step) {
+    if (!step.plan || stopped.current.has(step.requestId)) return;
+    const control = requestControl(step.requestId);
+    if (control.stopped()) return;
+    const startIndex = nextStepIndex(step.planTrack);
+    const executed = await execute(step.plan, step.id, step.requestId, step.names, { startIndex, track: step.planTrack });
+    update(step.id, {
+      planTrack: executed.track,
+      trackOutcome: executed.outcome,
+      failedStepIndex: executed.outcome === 'done' ? null : nextStepIndex(executed.track),
+      ...(executed.outcome === 'done' && { outcome: 'done' }),
+    });
+    if (executed.outcome !== 'done' || !step.reply) return;
+    // Keep the results of steps that completed before the failure, and replace
+    // the failed step's result with the retried one.
+    const byId = new Map();
+    for (const result of [...(step.actionResults || []), ...executed.actionResults]) {
+      if (result?.actionId) byId.set(result.actionId, result);
+    }
+    const combined = [...byId.values()];
+    const nextWritten = await writtenAfter(step.reply, combined, step.written || []);
+    await continueAfter(step.reply, executed.outcome, {
+      ...step,
+      checklist: step.reply.checklist || step.checklist,
+      results: combined,
+      written: nextWritten,
+    });
   }
 
   function submit(event) {
@@ -682,13 +741,21 @@ export default function AssistantDock({ enabled = ENABLED }) {
                   ? <p className="text-xs uppercase tracking-wide text-ink-soft">Continuing on the page</p>
                   : <p className="ml-auto w-fit max-w-[85%] rounded-2xl bg-canvas px-3 py-2 text-sm">{step.message}</p>}
                 {!steps.slice(index + 1).some(entry => entry.requestId === step.requestId) && (
-                  <RequestChecklist items={step.checklist || step.reply?.checklist || []} />
+                  <RequestChecklist
+                    items={step.checklist || step.reply?.checklist || []}
+                    track={step.serverTrack || step.reply?.track}
+                  />
                 )}
+                <TrackProgress
+                  track={step.planTrack || step.serverTrack || step.reply?.track}
+                  steps={step.plan || step.checklist || step.reply?.checklist || []}
+                />
                 <Reply
                   step={step}
                   onChoose={(path) => { if (!requestControl(step.requestId).stopped()) go(path, step.id); }}
                   onPickPatient={(option) => choose(option, step)}
                   onAnswer={(yes) => answer(step.id, yes)}
+                  onRetry={() => retry(step)}
                   onStop={() => stop(step)}
                 />
                 {step.waiting && !step.running && (
@@ -730,18 +797,61 @@ const FILLED_NOTE = 'Filled in the date and time. Check them, then press Create 
 const CHECK_NOTE = 'Check the highlighted fields before you save.';
 const FILL_FAILED_NOTE = 'I could not fill in the form, so please enter the details yourself.';
 
-function RequestChecklist({ items }) {
+function RequestChecklist({ items, track = null }) {
   const list = Array.isArray(items) ? items : [];
   if (!list.length) return null;
   return (
     <ul aria-label="Request progress" className="mb-2 space-y-1 rounded-lg border border-line bg-canvas p-2 text-xs">
-      {list.map((item, i) => (
-        <li key={item.id || i} className={`flex items-start gap-1.5 ${item.done ? 'text-primary' : 'text-ink-soft'}`}>
-          {item.done ? <Check size={13} className="mt-0.5 shrink-0" /> : <span className="inline-block w-[13px] shrink-0 text-center">·</span>}
-          <span className={item.done ? 'line-through opacity-70' : ''}>{item.text || item.item}</span>
-        </li>
-      ))}
+      {list.map((item, i) => {
+        const status = track?.stepStatuses?.[i];
+        const done = item.done || status === TRACK_STATUS.DONE;
+        const failed = !done && status === TRACK_STATUS.FAILED;
+        const waiting = !done && status === TRACK_STATUS.AWAITING_CONFIRM;
+        return (
+          <li key={item.id || i} className={`flex items-start gap-1.5 ${done ? 'text-primary' : failed ? 'text-red-600 dark:text-red-400' : waiting ? 'text-amber-600 dark:text-amber-400' : 'text-ink-soft'}`}>
+            {done
+              ? <Check size={13} className="mt-0.5 shrink-0" />
+              : <span className="inline-block w-[13px] shrink-0 text-center">{failed ? '×' : waiting ? '!' : '·'}</span>}
+            <span className={done ? 'line-through opacity-70' : ''}>{item.text || item.item}</span>
+          </li>
+        );
+      })}
     </ul>
+  );
+}
+
+/** Explicit workflow progress: current step, completed count and every step's status. */
+export function TrackProgress({ track, steps = [] }) {
+  const statuses = Array.isArray(track?.stepStatuses) ? track.stepStatuses : [];
+  if (!statuses.length) return null;
+  const labels = statuses.map((_, i) => steps[i]?.label || steps[i]?.text || `Step ${i + 1}`);
+  const done = statuses.filter((status) => status === TRACK_STATUS.DONE).length;
+  const current = Number.isInteger(track.currentStepIndex) ? track.currentStepIndex : 0;
+  const marker = {
+    [TRACK_STATUS.DONE]: '✓',
+    [TRACK_STATUS.FAILED]: '×',
+    [TRACK_STATUS.AWAITING_CONFIRM]: '!',
+    [TRACK_STATUS.IN_PROGRESS]: '→',
+    [TRACK_STATUS.SKIPPED]: '–',
+  };
+  return (
+    <div aria-label="Workflow progress" className="mb-2 rounded-lg border border-line bg-canvas p-2 text-xs">
+      <div className="mb-1 flex items-center justify-between text-ink-soft">
+        <span>{current >= statuses.length ? 'All steps complete' : `Step ${current + 1} of ${statuses.length}`}</span>
+        <span>{done}/{statuses.length} done</span>
+      </div>
+      <div className="mb-1 h-1.5 overflow-hidden rounded-full bg-line" role="progressbar" aria-valuemin={0} aria-valuemax={statuses.length} aria-valuenow={done}>
+        <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${(done / statuses.length) * 100}%` }} />
+      </div>
+      <ol className="space-y-0.5">
+        {statuses.map((status, i) => (
+          <li key={track.steps?.[i]?.stepId || i} className={`flex items-start gap-1.5 ${status === TRACK_STATUS.FAILED ? 'text-red-600 dark:text-red-400' : status === TRACK_STATUS.DONE ? 'text-primary' : status === TRACK_STATUS.AWAITING_CONFIRM ? 'text-amber-600 dark:text-amber-400' : 'text-ink-soft'}`}>
+            <span className="inline-block w-[13px] shrink-0 text-center">{marker[status] || '·'}</span>
+            <span className={status === TRACK_STATUS.DONE ? 'line-through opacity-70' : ''}>{labels[i]}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }
 
@@ -797,7 +907,7 @@ function PageLines({ page, states = [], confirm, onAnswer }) {
   );
 }
 
-function Reply({ step, onChoose, onPickPatient, onAnswer, onStop }) {
+function Reply({ step, onChoose, onPickPatient, onAnswer, onRetry, onStop }) {
   const { reply, chosen, progress = 0, results = [], confirm, running } = step;
   if (!reply) return <p className="text-sm text-ink-soft">{step.continued ? 'Reading the page…' : 'Working…'}</p>;
 
@@ -842,6 +952,8 @@ function Reply({ step, onChoose, onPickPatient, onAnswer, onStop }) {
   if (reply.type === 'run') {
     const stepsList = Array.isArray(reply.steps) ? reply.steps : [];
     const finished = !running && progress >= stepsList.length;
+    const paused = !running && ['failed', 'cancelled', 'stopped'].includes(step.outcome);
+    const retryStep = Number.isInteger(step.planTrack?.currentStepIndex) ? step.planTrack.currentStepIndex + 1 : 1;
     const filledFields = stepsList.some((item, index) => item.fill?.filled && results[index]?.fill === 'filled');
     const saves = stepsList.some((item) => item.press && item.press.effect !== 'ui');
     return (
@@ -879,7 +991,14 @@ function Reply({ step, onChoose, onPickPatient, onAnswer, onStop }) {
             Stop
           </button>
         )}
-        {finished && step.outcome === 'stopped' && <p className="text-ink-soft">Stopped. The form is left as it is.</p>}
+        {paused && step.outcome === 'stopped' && <p className="text-ink-soft">Stopped. The form is left as it is.</p>}
+        {paused && step.outcome === 'failed' && <p className="text-ink-soft">Stopped at step {retryStep}. Nothing was saved or sent.</p>}
+        {paused && step.outcome === 'cancelled' && <p className="text-ink-soft">Cancelled at step {retryStep}. Nothing was saved or sent.</p>}
+        {paused && step.plan && step.outcome !== 'stopped' && (
+          <button type="button" onClick={onRetry} className="rounded-full border border-line px-3 py-1 text-ink-soft hover:border-primary hover:text-primary">
+            Retry from step {retryStep}
+          </button>
+        )}
         {finished && filledFields && !saves && <p className="text-ink-soft">{CHECK_NOTE}</p>}
         {finished && reply.more && <p className="text-ink-soft">{MORE_NOTE}</p>}
         {finished && reply.continue && step.outcome === 'done' && <p className="text-ink-soft">Reading the page again for the rest…</p>}
@@ -911,11 +1030,18 @@ function Reply({ step, onChoose, onPickPatient, onAnswer, onStop }) {
   }
 
   if (reply.type === 'navigate') {
+    const failed = step.outcome === 'failed';
     return (
       <div className="space-y-1 text-sm">
-        <p className="flex items-center gap-1.5 text-primary">
-          <Check size={15} aria-hidden="true" /> Opened {reply.label}
+        <p className={`flex items-center gap-1.5 ${failed ? 'text-ink-soft' : 'text-primary'}`}>
+          <Check size={15} aria-hidden="true" /> {failed ? `Could not open ${reply.label}` : `Opened ${reply.label}`}
         </p>
+        {failed && <p className="text-ink-soft">Stopped at step 1. Nothing was saved or sent.</p>}
+        {failed && step.plan && (
+          <button type="button" onClick={onRetry} className="rounded-full border border-line px-3 py-1 text-ink-soft hover:border-primary hover:text-primary">
+            Retry from step 1
+          </button>
+        )}
         {reply.more && <p className="text-ink-soft">{MORE_NOTE}</p>}
       </div>
     );

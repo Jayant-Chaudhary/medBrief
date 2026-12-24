@@ -11,6 +11,7 @@
 
 const config = require('../../../config/assistant.config');
 const { formatMemoryForPrompt } = require('../memory');
+const { createTrack } = require('../continuation');
 
 const CHECKLIST_SCHEMA = {
   type: 'object',
@@ -162,6 +163,12 @@ async function planChecklist(message, { provider, settings = config, memory = []
   return fallbackChecklist(text);
 }
 
+/** Plans a checklist and the structured track that both the navigator and the browser use. */
+async function planTrack(message, { provider, settings = config, memory = [], route = null, now = Date.now } = {}) {
+  const checklist = await planChecklist(message, { provider, settings, memory });
+  return { checklist, track: createTrack(checklist, { route, now: now() }) };
+}
+
 /** Fallback heuristic checklist if model call fails. */
 function fallbackChecklist(message) {
   const parts = String(message || '')
@@ -198,6 +205,7 @@ async function checkDone(message, checklist = [], { note = '', lastResults = [],
 
 module.exports = {
   planChecklist,
+  planTrack,
   checkDone,
   fallbackChecklist,
   CHECKLIST_SCHEMA,
