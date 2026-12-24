@@ -225,7 +225,7 @@ describe('community pooled database adapter', () => {
     }
   });
 
-  test('destroys client on oversized response and query timeout, releasing exactly once', async () => {
+  test('destroys client on oversized response and releases exactly once', async () => {
     const oversized = makeFakePoolClass(({ text }) => (
       text.includes('privacy_logging_ok') ? PRIVACY_OK : { rows: [{ result: 'x'.repeat(200) }] }
     ));
@@ -236,21 +236,41 @@ describe('community pooled database adapter', () => {
     await expect(dbSmallCap('community_private.notice_api'))
       .rejects.toMatchObject({ status: 503, code: 'community_request_failed' });
     expect(oversized.instances[0].clients[0].releaseCalls).toEqual([true]);
+  });
 
+  test('uses one authoritative client-side timeout, keeps statement_timeout, and destroys timed-out client once', async () => {
+    let rejectLateQuery;
     const slow = makeFakePoolClass(({ text }) => {
       if (text.includes('privacy_logging_ok')) return PRIVACY_OK;
       return new Promise((_, reject) => {
-        const timer = setTimeout(() => reject(new Error('late socket abort')), 120);
-        timer.unref();
+        rejectLateQuery = reject;
       });
     });
     const dbFastTimeout = createDatabase('postgresql://u:p@127.0.0.1:5432/postgres?sslmode=disable', {
       Pool: slow.FakePool,
+      statementTimeoutMs: 12345,
       queryTimeoutMs: 25,
     });
-    await expect(dbFastTimeout('community_private.notice_api'))
-      .rejects.toMatchObject({ status: 503, code: 'community_request_failed' });
-    expect(slow.instances[0].clients[0].releaseCalls).toEqual([true]);
+    const unhandled = [];
+    const onUnhandled = (reason) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      await expect(dbFastTimeout('community_private.notice_api'))
+        .rejects.toMatchObject({ status: 503, code: 'community_request_failed' });
+
+      // No competing pg driver query_timeout; server-side statement_timeout is kept.
+      expect(slow.instances[0].config.query_timeout).toBeUndefined();
+      expect(slow.instances[0].config.statement_timeout).toBe(12345);
+      expect(slow.instances[0].clients[0].releaseCalls).toEqual([true]);
+
+      // Simulate the losing driver promise rejecting after timeout.
+      rejectLateQuery(new Error('Query read timeout'));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(slow.instances[0].clients[0].releaseCalls).toEqual([true]);
+      expect(unhandled).toHaveLength(0);
+    } finally {
+      process.removeListener('unhandledRejection', onUnhandled);
+    }
   });
 
   test('keeps four strictly separate pools with distinct credentials per role', async () => {

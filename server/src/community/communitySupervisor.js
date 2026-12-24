@@ -169,40 +169,95 @@ function start(options = {}) {
   }
 }
 
+const SHUTDOWN_TIMEOUT_MS = 5000;
+
+function closeHttpServer(srv) {
+  if (!srv || typeof srv.close !== 'function') return Promise.resolve();
+  return new Promise((resolve) => {
+    try {
+      srv.close(() => resolve());
+      if (typeof srv.closeIdleConnections === 'function') srv.closeIdleConnections();
+    } catch (_) {
+      resolve();
+    }
+  });
+}
+
+function withDeadline(promise, timeoutMs, onTimeout) {
+  if (timeoutMs <= 0) return Promise.resolve();
+  let timer = null;
+  const deadline = new Promise((resolve) => {
+    timer = setTimeout(() => {
+      if (typeof onTimeout === 'function') {
+        try { onTimeout(); } catch (_) {}
+      }
+      resolve();
+    }, timeoutMs);
+    if (typeof timer.unref === 'function') timer.unref();
+  });
+  return Promise.race([promise, deadline]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
 /**
  * Gracefully shuts down in-process community services and stops the sweeper.
+ * Clears active references synchronously so status updates immediately, stops
+ * accepting new HTTP requests before draining scoped database pools, and
+ * enforces a bounded shutdown deadline.
  */
-function stop() {
+function stop(options = {}) {
+  const timeoutMs = Number.isFinite(options.timeoutMs) && options.timeoutMs > 0
+    ? options.timeoutMs
+    : SHUTDOWN_TIMEOUT_MS;
+  const startedAt = Date.now();
+
   if (sweeperIntervalId) {
     clearInterval(sweeperIntervalId);
     sweeperIntervalId = null;
   }
 
-  if (identityServer && typeof identityServer.close === 'function') {
-    try {
-      if (typeof identityServer.closeDb === 'function') void identityServer.closeDb();
-      identityServer.close();
-    } catch (_) {}
-    identityServer = null;
-  }
-
-  if (safetyServer && typeof safetyServer.close === 'function') {
-    try {
-      if (typeof safetyServer.closeDb === 'function') void safetyServer.closeDb();
-      safetyServer.close();
-    } catch (_) {}
-    safetyServer = null;
-  }
-
-  if (workerDb && typeof workerDb.close === 'function') {
-    try {
-      void workerDb.close();
-    } catch (_) {}
-    workerDb = null;
-  }
-
+  const currentIdentity = identityServer;
+  const currentSafety = safetyServer;
+  const currentWorkerDb = workerDb;
+  identityServer = null;
+  safetyServer = null;
+  workerDb = null;
   isSweeping = false;
-  logger.info('Community in-process services stopped', { scope: 'community' });
+
+  const stopServers = Promise.allSettled([
+    closeHttpServer(currentIdentity),
+    closeHttpServer(currentSafety),
+  ]);
+
+  return (async () => {
+    await withDeadline(stopServers, timeoutMs, () => {
+      if (currentIdentity && typeof currentIdentity.closeAllConnections === 'function') {
+        currentIdentity.closeAllConnections();
+      }
+      if (currentSafety && typeof currentSafety.closeAllConnections === 'function') {
+        currentSafety.closeAllConnections();
+      }
+    });
+
+    const dbClosures = [];
+    if (currentIdentity && typeof currentIdentity.closeDb === 'function') {
+      dbClosures.push(Promise.resolve().then(() => currentIdentity.closeDb()));
+    }
+    if (currentSafety && typeof currentSafety.closeDb === 'function') {
+      dbClosures.push(Promise.resolve().then(() => currentSafety.closeDb()));
+    }
+    if (currentWorkerDb && typeof currentWorkerDb.close === 'function') {
+      dbClosures.push(Promise.resolve().then(() => currentWorkerDb.close()));
+    }
+
+    const remainingMs = Math.max(0, timeoutMs - (Date.now() - startedAt));
+    if (dbClosures.length > 0) {
+      await withDeadline(Promise.allSettled(dbClosures), remainingMs);
+    }
+
+    logger.info('Community in-process services stopped', { scope: 'community' });
+  })();
 }
 
 function getStatus() {

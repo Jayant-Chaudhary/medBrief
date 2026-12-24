@@ -440,6 +440,11 @@ all inside the same Node.js process (`COMMUNITY_AUTO_START_SERVICES=true`). If y
 #### Reproducing the DB-Level Pool Benchmark (Optional)
 Requires local PostgreSQL 16 binaries (`initdb`, `pg_ctl`, `psql`) — never uses `.env` or hosted credentials:
 ```bash
+# Baseline (commit 3714a91, per-query psql spawning)
+git show 3714a91:server/src/community/database.js > /tmp/medbrief-baseline-db.js
+node server/scripts/benchCommunityDb.js --pg-bin /path/to/postgres/bin --adapter /tmp/medbrief-baseline-db.js --label baseline-3714a91-psql --iterations 50 --warmup 3 --concurrency 10 --concurrent-ops 50
+
+# Current pooled pg adapter
 node server/scripts/benchCommunityDb.js --pg-bin /path/to/postgres/bin --label pooled-pg --iterations 50 --warmup 3 --concurrency 10 --concurrent-ops 50
 ```
 *(Spins up a disposable cluster on `127.0.0.1` with synthetic data only and measures DB-adapter latency, not end-to-end API/WAN TLS latency. Its test fixture uses `INHERIT` logins to match `supabase/tests/run-community-workflows.sh`, whereas `supabase/community_roles_setup.sql` specifies `NOINHERIT`.)*

@@ -97,7 +97,6 @@ function parsePoolConfig(databaseUrl, settings, role) {
     idleTimeoutMillis: positiveInt(settings.dbPoolIdleTimeoutMs, 30000),
     connectionTimeoutMillis: positiveInt(settings.dbConnectTimeoutMs, 5000),
     statement_timeout: positiveInt(settings.dbStatementTimeoutMs, 15000),
-    query_timeout: positiveInt(settings.dbQueryTimeoutMs, 20000),
     maxLifetimeSeconds: positiveInt(settings.dbMaxLifetimeSeconds, 300),
     application_name: `medbrief-community-${role}`,
     allowExitOnIdle: true,

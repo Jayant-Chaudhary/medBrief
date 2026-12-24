@@ -137,17 +137,18 @@ if (process.env.NODE_ENV !== 'test') {
     transcriptionWorker.stopWorker();
     orchestratorService.stop();
     audioCache.close();
-    communitySupervisor.stop();
     const { closeAllPools } = require('./community/database');
     const forceExit = setTimeout(() => process.exit(0), 5000);
     if (typeof forceExit.unref === 'function') forceExit.unref();
-    Promise.resolve(closeAllPools()).finally(() => {
-      server.close(() => {
-        clearTimeout(forceExit);
-        logger.info('HTTP server closed');
-        process.exit(0);
+    Promise.resolve(communitySupervisor.stop())
+      .then(() => closeAllPools())
+      .finally(() => {
+        server.close(() => {
+          clearTimeout(forceExit);
+          logger.info('HTTP server closed');
+          process.exit(0);
+        });
       });
-    });
   };
 
   process.on('SIGTERM', gracefulShutdown);
