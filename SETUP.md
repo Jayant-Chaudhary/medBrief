@@ -202,7 +202,7 @@ Open **SQL Editor → New Query** in the Supabase Dashboard, and run each file i
 11. `20260926000002_comprehensive_metric_dictionary.sql` *(expands reference metric dictionary)*
 12. `20260928000000_metric_source_location.sql`
 
-**Community & Maternal Record (16 files)**
+**Community & Maternal Record (17 files)**
 13. `20261027000000_community_identity.sql`
 14. `20261028000000_community_storage.sql`
 15. `20261028000001_community_capabilities.sql`
@@ -219,22 +219,23 @@ Open **SQL Editor → New Query** in the Supabase Dashboard, and run each file i
 26. `20261028000012_community_username.sql`
 27. `20261028000013_community_username_lock.sql`
 28. `20261028000014_maternity_lab_import.sql`
+29. `20261028000015_community_bookmarks.sql`
 
 **Consultation Audio, Medication Checks, Check-Ins & Devices (14 files)**
-29. `20261029000000_consult_sessions.sql`
-30. `20261029000001_audio_chunks.sql`
-31. `20261029000002_transcription.sql`
-32. `20261030000000_medication_template_feedback.sql`
-33. `20261101000000_consult_audio_gaps.sql`
-34. `20261102000000_consult_audio_gap_recovery.sql`
-35. `20261102000001_consult_audio_orchestration.sql`
-36. `20261102000002_consult_drafts.sql`
-37. `20261102000005_require_template_approval.sql`
-38. `20261103000000_pregnancy_checkin_ai.sql`
-39. `20261103100000_pregnancy_checkin_cadence.sql`
-40. `20261104000000_atomic_draft_review.sql`
-41. `20261104100000_patient_device_metrics.sql`
-42. `20261105000000_oss_storage_and_rls_fixes.sql` *(creates private `consult-audio` bucket + enables RLS on `appointment_lab_reports`)*
+30. `20261029000000_consult_sessions.sql`
+31. `20261029000001_audio_chunks.sql`
+32. `20261029000002_transcription.sql`
+33. `20261030000000_medication_template_feedback.sql`
+34. `20261101000000_consult_audio_gaps.sql`
+35. `20261102000000_consult_audio_gap_recovery.sql`
+36. `20261102000001_consult_audio_orchestration.sql`
+37. `20261102000002_consult_drafts.sql`
+38. `20261102000005_require_template_approval.sql`
+39. `20261103000000_pregnancy_checkin_ai.sql`
+40. `20261103100000_pregnancy_checkin_cadence.sql`
+41. `20261104000000_atomic_draft_review.sql`
+42. `20261104100000_patient_device_metrics.sql`
+43. `20261105000000_oss_storage_and_rls_fixes.sql` *(creates private `consult-audio` bucket + enables RLS on `appointment_lab_reports`)*
 
 </details>
 

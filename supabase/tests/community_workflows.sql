@@ -154,7 +154,47 @@ reset role;
 set local role medbrief_community_worker;
 do $$ begin
  begin perform community_private.choose_username(current_setting('test.mother'),jsonb_build_object('username','worker_change','requestKey',gen_random_uuid())); raise exception 'Worker changed username'; exception when insufficient_privilege then null; end;
+ begin perform community_private.action_api(current_setting('test.mother'),'bookmark',jsonb_build_object('id',current_setting('test.post'),'requestKey',gen_random_uuid())); raise exception 'Worker bookmarked post'; exception when insufficient_privilege then null; end;
 end $$;
+reset role;
+
+-- Saved posts are private, idempotent and only for published posts.
+set local role medbrief_community_runtime;
+select community_private.action_api(:'mother','bookmark',jsonb_build_object('id',:'post','requestKey','30000000-0000-0000-0000-000000000093'))->>'bookmarked'='true' as bookmark_ok \gset
+\if :bookmark_ok
+\else
+ \quit 1
+\endif
+select community_private.action_api(:'mother','bookmark',jsonb_build_object('id',:'post','requestKey','30000000-0000-0000-0000-000000000093'))->>'bookmarked'='true' as bookmark_retry_ok \gset
+\if :bookmark_retry_ok
+\else
+ \quit 1
+\endif
+do $$ begin
+ if jsonb_array_length(community_private.read_api(current_setting('test.mother'),'bookmarks','{}'))<>1 then raise exception 'Saved list missing or duplicated'; end if;
+ if jsonb_array_length(community_private.read_api(current_setting('test.stranger'),'bookmarks','{}'))<>0 then raise exception 'Saved list leaked'; end if;
+ if not (community_private.read_api(current_setting('test.mother'),'feed','{}')->0->>'bookmarked')::boolean then raise exception 'Feed bookmark flag missing'; end if;
+ if (community_private.read_api(current_setting('test.stranger'),'feed','{}')->0->>'bookmarked')::boolean then raise exception 'Bookmark flag leaked'; end if;
+ begin perform community_private.action_api(current_setting('test.stranger'),'bookmark',jsonb_build_object('id',gen_random_uuid(),'requestKey',gen_random_uuid())); raise exception 'Unknown post bookmarked'; exception when no_data_found then null; end;
+end $$;
+select community_private.action_api(:'stranger','unbookmark',jsonb_build_object('id',:'post','requestKey',gen_random_uuid()));
+do $$ begin
+ if jsonb_array_length(community_private.read_api(current_setting('test.mother'),'bookmarks','{}'))<>1 then raise exception 'Other member removed bookmark'; end if;
+end $$;
+select community_private.action_api(:'mother','unbookmark',jsonb_build_object('id',:'post','requestKey','30000000-0000-0000-0000-000000000094'))->>'bookmarked'='false' as remove_ok \gset
+\if :remove_ok
+\else
+ \quit 1
+\endif
+do $$ begin
+ if jsonb_array_length(community_private.read_api(current_setting('test.mother'),'bookmarks','{}'))<>0 then raise exception 'Bookmark not removed'; end if;
+ if (community_private.read_api(current_setting('test.mother'),'feed','{}')->0->>'bookmarked')::boolean then raise exception 'Feed bookmark flag stale'; end if;
+end $$;
+select community_private.action_api(:'mother','unbookmark',jsonb_build_object('id',:'post','requestKey','30000000-0000-0000-0000-000000000094'))->>'bookmarked'='false' as remove_retry_ok \gset
+\if :remove_retry_ok
+\else
+ \quit 1
+\endif
 reset role;
 
 rollback;

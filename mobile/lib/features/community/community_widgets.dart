@@ -177,13 +177,15 @@ class CommunityPostCard extends StatelessWidget {
     required this.post,
     this.onOpen,
     this.onReport,
+    this.onBookmark,
+    this.bookmarked = false,
     this.expanded = false,
     this.showState = false,
     this.discussionOpen = false,
   });
   final Map<String, dynamic> post;
-  final VoidCallback? onOpen, onReport;
-  final bool expanded, showState, discussionOpen;
+  final VoidCallback? onOpen, onReport, onBookmark;
+  final bool bookmarked, expanded, showState, discussionOpen;
 
   static String publicationLabel(dynamic raw) {
     final time = raw is String ? DateTime.tryParse(raw) : null;
@@ -281,6 +283,20 @@ class CommunityPostCard extends StatelessWidget {
                         icon: const Icon(
                           Icons.more_horiz,
                           color: communityMuted,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    if (onBookmark != null)
+                      IconButton(
+                        tooltip: bookmarked
+                            ? 'Remove from saved'
+                            : 'Save post',
+                        onPressed: onBookmark,
+                        icon: Icon(
+                          bookmarked
+                              ? Icons.bookmark_rounded
+                              : Icons.bookmark_border_rounded,
+                          color: bookmarked ? communityGreen : communityMuted,
                         ),
                         visualDensity: VisualDensity.compact,
                       ),

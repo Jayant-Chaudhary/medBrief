@@ -49,6 +49,7 @@ class CommunityUiFixture {
   String username = 'calm_meadow';
   bool canChooseUsername = true;
   bool usernameStatusFails = false;
+  final savedIds = <String>{};
   late final api = ApiClient(
     baseUrl: 'https://synthetic.invalid',
     accessToken: () => 'synthetic',
@@ -78,10 +79,24 @@ class CommunityUiFixture {
           {'id': 'tag-one', 'name': 'First pregnancy'},
           {'id': 'tag-two', 'name': 'Everyday support'},
         ];
+      } else if (path.endsWith('/bookmarks/remove')) {
+        savedIds.remove(jsonDecode(req.body)['id'] as String);
+        result = {'bookmarked': false};
+      } else if (path.endsWith('/bookmarks') && req.method == 'GET') {
+        result = syntheticCommunityPosts
+            .where((p) => savedIds.contains(p['id']))
+            .map((p) => {...p, 'bookmarked': true})
+            .toList();
+      } else if (path.endsWith('/bookmarks')) {
+        savedIds.add(jsonDecode(req.body)['id'] as String);
+        result = {'bookmarked': true};
       } else if (path.endsWith('/posts') && req.method == 'GET') {
-        result = req.url.queryParameters['tag'] == 'tag-one'
-            ? [syntheticCommunityPosts.first]
-            : syntheticCommunityPosts;
+        result =
+            (req.url.queryParameters['tag'] == 'tag-one'
+                    ? [syntheticCommunityPosts.first]
+                    : syntheticCommunityPosts)
+                .map((p) => {...p, 'bookmarked': savedIds.contains(p['id'])})
+                .toList();
       } else if (path.endsWith('/posts') && req.method == 'POST') {
         return http.Response('{}', failSubmission ? 503 : 200);
       } else if (path.endsWith('/posts/post-one')) {
@@ -387,6 +402,39 @@ void main() {
       fixture.api.close();
     },
   );
+  testWidgets('bookmarked posts stay private and appear under Saved', (
+    tester,
+  ) async {
+    final fixture = CommunityUiFixture();
+    await fixture.pumpPage(tester);
+    await tester.ensureVisible(find.byTooltip('Save post').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Save post').first);
+    await tester.pumpAndSettle();
+    expect(fixture.savedIds, contains('post-one'));
+    final save = fixture.calls.firstWhere(
+      (r) => r.method == 'POST' && r.url.path.endsWith('/bookmarks'),
+    );
+    expect(jsonDecode(save.body), containsPair('id', 'post-one'));
+    expect(jsonDecode(save.body), contains('requestKey'));
+    await tester.tap(find.widgetWithText(TextButton, 'Saved'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(syntheticCommunityPosts.first['title'] as String),
+      findsOneWidget,
+    );
+    expect(
+      find.text(syntheticCommunityPosts.last['title'] as String),
+      findsNothing,
+    );
+    expect(find.byTooltip('Remove from saved'), findsOneWidget);
+    await tester.tap(find.byTooltip('Remove from saved'));
+    await tester.pumpAndSettle();
+    expect(fixture.savedIds, isEmpty);
+    expect(find.text('Nothing saved yet'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    fixture.api.close();
+  });
   testWidgets('failed post submission retains the draft and retry key', (
     tester,
   ) async {

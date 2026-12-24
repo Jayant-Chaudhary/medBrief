@@ -37,10 +37,11 @@ class _CommunityPageState extends State<CommunityPage> {
   final replyController = TextEditingController();
   String? replyParentId;
   bool replyEditorVisible = false;
-  bool busy = false, inbox = false, available = true, ownPosts = false;
+  bool busy = false, inbox = false, available = true, ownPosts = false, savedPosts = false;
   bool canChooseUsername = false;
   Timer? poll;
   CommunityRepository get repo => widget.repository;
+  int get sectionIndex => inbox ? 1 : ownPosts ? 2 : savedPosts ? 3 : 0;
 
   @override
   void initState() {
@@ -125,9 +126,13 @@ class _CommunityPageState extends State<CommunityPage> {
     if (selectedTag != null) query['tag'] = selectedTag!;
     if (more && posts.isNotEmpty) query['before'] = posts.last['id'] as String;
     final suffix = query.isEmpty ? '' : '?${Uri(queryParameters: query).query}';
+    final savedSuffix = more && posts.isNotEmpty ? '?before=${posts.last['id']}' : '';
     final fetchedTags = await repo.get('/tags') as List;
-    final fetchedPosts =
-        await repo.get(ownPosts ? '/posts/mine' : '/posts$suffix') as List;
+    final fetchedPosts = await repo.get(savedPosts
+        ? '/bookmarks$savedSuffix'
+        : ownPosts
+            ? '/posts/mine'
+            : '/posts$suffix') as List;
     if (mounted) {
       setState(() {
         tags = fetchedTags;
@@ -442,6 +447,29 @@ class _CommunityPageState extends State<CommunityPage> {
     });
   }
 
+  Future<void> toggleBookmark(Map<String, dynamic> value) async {
+    final id = value['id'] as String;
+    final saving = value['bookmarked'] != true;
+    await run(() async {
+      await repo.send(saving ? '/bookmarks' : '/bookmarks/remove', {'id': id});
+      if (!mounted) return;
+      setState(() {
+        for (final item in posts) {
+          if (item is Map && item['id'] == id) item['bookmarked'] = saving;
+        }
+        if (post != null && post!['id'] == id) post!['bookmarked'] = saving;
+        if (savedPosts && !saving) {
+          posts = posts.where((item) => item['id'] != id).toList();
+        }
+      });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(saving
+            ? 'Saved privately. Find it under Saved.'
+            : 'Removed from saved posts.'),
+      ));
+    });
+  }
+
   Future<void> refresh() async {
     if (member == null) {
       await start();
@@ -500,6 +528,7 @@ class _CommunityPageState extends State<CommunityPage> {
         messages = [];
         inbox = section == 1;
         ownPosts = section == 2;
+        savedPosts = section == 3;
       });
       if (inbox) {
         await loadInbox();
@@ -920,16 +949,11 @@ class _CommunityPageState extends State<CommunityPage> {
           (0, 'Feed', Icons.view_agenda_outlined),
           (1, 'Care inbox', Icons.chat_bubble_outline_rounded),
           (2, 'My posts', Icons.edit_note_rounded),
+          (3, 'Saved', Icons.bookmark_border_rounded),
         ])
           Expanded(
             child: Semantics(
-              selected:
-                  (inbox
-                      ? 1
-                      : ownPosts
-                      ? 2
-                      : 0) ==
-                  item.$1,
+              selected: sectionIndex == item.$1,
               child: TextButton(
                 onPressed: busy ? null : () => selectSection(item.$1),
                 style: TextButton.styleFrom(
@@ -938,13 +962,7 @@ class _CommunityPageState extends State<CommunityPage> {
                     vertical: 10,
                   ),
                   foregroundColor: communityGreen,
-                  backgroundColor:
-                      (inbox
-                              ? 1
-                              : ownPosts
-                              ? 2
-                              : 0) ==
-                          item.$1
+                  backgroundColor: sectionIndex == item.$1
                       ? Colors.white
                       : Colors.transparent,
                   shape: RoundedRectangleBorder(
@@ -1072,7 +1090,7 @@ class _CommunityPageState extends State<CommunityPage> {
   List<Map<String, dynamic>> get visiblePosts {
     final query = search.trim().toLowerCase();
     return posts.map((p) => Map<String, dynamic>.from(p)).where((p) {
-      if (ownPosts &&
+      if ((ownPosts || savedPosts) &&
           selectedTag != null &&
           !(p['tags'] as List? ?? []).any((t) => t['id'] == selectedTag)) {
         return false;
@@ -1213,6 +1231,14 @@ class _CommunityPageState extends State<CommunityPage> {
         ],
       ),
       const SizedBox(height: 16),
+      if (savedPosts)
+        const Padding(
+          padding: EdgeInsets.only(bottom: 14),
+          child: Text(
+            'Posts you save are private to you. Removed or unpublished posts will not appear here.',
+            style: TextStyle(color: communityMuted, fontSize: 12, height: 1.5),
+          ),
+        ),
       if (ownPosts)
         const Padding(
           padding: EdgeInsets.only(bottom: 14),
@@ -1236,11 +1262,15 @@ class _CommunityPageState extends State<CommunityPage> {
               : Icons.search_off_rounded,
           title: search.isNotEmpty
               ? 'No matching posts'
+              : savedPosts
+              ? 'Nothing saved yet'
               : ownPosts
               ? 'Your voice belongs here'
               : 'Start a conversation',
           description: search.isNotEmpty
               ? 'Try another word or clear the topic filter.'
+              : savedPosts
+              ? 'Bookmark helpful posts to find them here later.'
               : ownPosts
               ? 'Your shared posts and review status will appear here.'
               : 'No published posts yet. Share an experience or ask the community a question.',
@@ -1252,8 +1282,12 @@ class _CommunityPageState extends State<CommunityPage> {
             post: value,
             showState: ownPosts,
             discussionOpen: false,
+            bookmarked: value['bookmarked'] == true,
             onOpen: busy ? null : () => toggleThread(value),
             onReport: busy || ownPosts ? null : () => report(value, 'post'),
+            onBookmark: busy || (value['state'] != null && value['state'] != 'published')
+                ? null
+                : () => toggleBookmark(value),
           ),
         ),
       if (!ownPosts && posts.length >= 20)
@@ -1320,8 +1354,10 @@ class _CommunityPageState extends State<CommunityPage> {
         post: post!,
         showState: ownPosts,
         discussionOpen: true,
+        bookmarked: post!['bookmarked'] == true,
         onOpen: busy ? null : goBack,
         onReport: busy || ownPosts ? null : () => report(post!, 'post'),
+        onBookmark: busy || pending ? null : () => toggleBookmark(post!),
       ),
       const SizedBox(height: 12),
 

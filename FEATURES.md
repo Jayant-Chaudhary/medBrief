@@ -116,3 +116,4 @@ Pregnancy can be isolating, and mothers frequently seek peer advice. Health-On p
   - Clinicians and moderators cannot link a community post to a patient's real medical profile.
 - **Automated AI Moderation**: Posts are screened locally via **Ollama** by default (or **Gemini `gemini-flash-lite-latest`** when opted in; `COMMUNITY_LLM_BYPASS=true` in local dev scripts keeps regex contact removal and keyword rules active) to redact phone numbers, addresses, and full names before publication.
 - **Distress Escalation**: Posts exhibiting severe distress trigger supportive resources without deanonymizing the user.
+- **Private Saved Posts**: Members can bookmark published posts for later. Saves are scoped to the member's community identity, never shown on the post, and removed or unpublished posts are excluded from the saved list.

@@ -36,6 +36,7 @@ function createCommunityRouter({db,identity,safety}) {
   res.json(await db('community_private.manage_tags',[req.communityProof,args]));
  }));
  read('/posts','feed',req=>({tag:optional(req.query.tag),before:optional(req.query.before)}));
+ read('/bookmarks','bookmarks',req=>({before:optional(req.query.before)}));
  router.get('/posts/mine',wrap(async(req,res)=>res.json(await db('community_private.own_posts',[req.communityProof]))));
  read('/posts/:id','post',req=>({id:id.parse(req.params.id)}));
  read('/posts/:id/comments','comments',req=>({postId:id.parse(req.params.id),parentId:optional(req.query.parentId),before:optional(req.query.before)}));
@@ -44,6 +45,7 @@ function createCommunityRouter({db,identity,safety}) {
  router.get('/professional/alerts',wrap(async(req,res)=>res.json(await db('community_private.read_alerts',[req.communityProof]))));
  const action=(path,op,schema)=>router.post(path,wrap(async(req,res)=>res.json(await db('community_private.action_api',[req.communityProof,op,schema.parse(req.body)]))));
  action('/reports','report',schemas.report); action('/help','help',schemas.help); action('/care/respond','respond',schemas.respond);
+ action('/bookmarks','bookmark',schemas.simple); action('/bookmarks/remove','unbookmark',schemas.simple);
  action('/professional/claim','claim_case',schemas.simple); action('/posts/remove','remove_post',schemas.simple); action('/comments/remove','remove_comment',schemas.simple);
  action('/devices','register_device',schemas.register_device); action('/devices/remove','unregister_device',schemas.register_device);
  for(const [path,operation] of [['/posts','create_post'],['/posts/edit','edit_post'],['/comments','create_comment'],['/comments/edit','edit_comment'],['/care/messages','send_message']]) {

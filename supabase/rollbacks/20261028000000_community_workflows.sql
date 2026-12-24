@@ -50,6 +50,7 @@ drop table community_private.case_events;
 drop table community_private.cases;
 drop table community_private.reports;
 drop table community.post_tags;
+drop table community.bookmarks;
 drop table community_private.revisions;
 drop table community.comments;
 drop table community.posts;
