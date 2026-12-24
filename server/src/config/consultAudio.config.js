@@ -48,7 +48,7 @@ module.exports = {
     .map((s) => Number(s.trim())),
 
   // Speech-to-Text & Transcription
-  sttProvider: env.STT_PROVIDER || 'sarvam', // 'sarvam' | 'fake' | 'local'
+  sttProvider: env.STT_PROVIDER || 'local', // 'local' (Whisper) | 'sarvam' | 'fake'
   // 'auto' lets the provider detect the language; otherwise a code such as 'en' or 'hi'.
   sttDefaultLanguage: env.STT_DEFAULT_LANGUAGE || 'auto',
   whisperServiceUrl: env.WHISPER_SERVICE_URL || 'http://localhost:8001',
@@ -80,8 +80,8 @@ module.exports = {
   crosstalkDominantLoudnessDb: Number(env.CROSSTALK_DOMINANT_LOUDNESS_DB || 10),
 
   // Clinical Notes Drafting (Phase 8)
-  draftModelProvider: env.DRAFT_MODEL_PROVIDER || 'gemini', // 'gemini' | 'local' | 'fake'
-  geminiDraftModel: env.GEMINI_DRAFT_MODEL || 'gemini-3.5-flash-lite',
+  draftModelProvider: env.DRAFT_MODEL_PROVIDER || 'local', // 'local' (Ollama) | 'gemini' | 'fake'
+  geminiDraftModel: env.GEMINI_DRAFT_MODEL || 'gemini-flash-lite-latest',
   geminiApiKey: env.GEMINI_API_KEY || '',
   localLlmUrl: env.LOCAL_LLM_URL || 'http://localhost:11434/api/chat',
   localLlmModel: env.LOCAL_LLM_MODEL || 'qwen3:8b',

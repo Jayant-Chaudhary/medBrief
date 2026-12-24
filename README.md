@@ -1,278 +1,184 @@
-# Health-On (MedBrief) — Maternal Health & Clinical Decision Support Platform
+# Health-On (MedBrief) — Maternal Health Support Platform
 
 [![React](https://img.shields.io/badge/React-18.3-blue.svg?logo=react)](https://reactjs.org/)
 [![Vite](https://img.shields.io/badge/Vite-5.3-646CFF.svg?logo=vite)](https://vitejs.dev/)
 [![Node.js](https://img.shields.io/badge/Node.js-20%2B%20%7C%2024-green.svg?logo=node.js)](https://nodejs.org/)
 [![Express](https://img.shields.io/badge/Express-4.19-lightgrey.svg?logo=express)](https://expressjs.com/)
-[![Flutter](https://img.shields.io/badge/Flutter-3.22%2B-02569B.svg?logo=flutter)](https://flutter.dev/)
+[![Flutter](https://img.shields.io/badge/Flutter-Android-02569B.svg?logo=flutter)](https://flutter.dev/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688.svg?logo=fastapi)](https://fastapi.tiangolo.com/)
 [![Supabase](https://img.shields.io/badge/Supabase-PostgreSQL%20%7C%20RLS-3ECF8E.svg?logo=supabase)](https://supabase.com/)
-[![PaddleOCR](https://img.shields.io/badge/OCR-PaddleOCR%20v4-orange.svg)](https://github.com/PaddlePaddle/PaddleOCR)
+[![PaddleOCR](https://img.shields.io/badge/OCR-PaddleOCR%203.7%20%2F%20PP--OCRv6-orange.svg)](https://github.com/PaddlePaddle/PaddleOCR)
 [![Faster-Whisper](https://img.shields.io/badge/STT-Faster--Whisper-red.svg)](https://github.com/SYSTRAN/faster-whisper)
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](./LICENSE)
 
-Welcome to **Health-On** (internally designated **MedBrief**), a comprehensive maternal healthcare platform and clinical decision-support ecosystem. Built specifically for prenatal and postpartum care, Health-On bridges the gap between expectant mothers and clinical care teams through continuous surveillance, intelligent pre-visit triage, ambient consultation recording, automated lab digitization, and zero-knowledge peer support.
+Welcome to **Health-On** (also called **MedBrief** in the codebase). It is an open-source maternal health platform built for **expectant mothers** and **doctors / clinic staff**.
+
+It helps patients track symptoms, upload lab reports, and stay prepared between hospital visits—while helping doctors review organized summaries, draft consultation notes, and spot items that need closer attention.
+
+> [!IMPORTANT]
+> **Clinical safety rule:** Health-On **flags and prioritizes information for human review. It never diagnoses a medical condition.** All test data and seed fixtures in this repository are synthetic.
 
 ---
 
-## 📚 Root Documentation Suite
+## Start Here (Documentation Guide)
 
-For quick navigation directly from GitHub, explore the core technical documents located in the repository root:
+New to the project? Read these in order:
 
-| Document | Purpose |
+| Guide | Who it's for & what it covers |
 |---|---|
-| **[SETUP.md](./SETUP.md)** | **Complete Installation & Setup Guide**: Step-by-step setup for Windows (PowerShell/CMD) and Linux (Ubuntu/Debian), environment configuration, database migrations, and troubleshooting. |
-| **[ARCHITECTURE.md](./ARCHITECTURE.md)** | **System Architecture & Technical Specification**: Component topology, data flow sequence diagrams, database schemas, and cryptographic security models. |
-| **[FEATURES.md](./FEATURES.md)** | **Core Features Deep Dive**: In-depth clinical and technical breakdowns of all 8 major platform capabilities. |
-| **[AGENTS.md](./AGENTS.md)** | **Standing Rules & Safety Directives**: Clinical compliance, zero-PHI logging rules, and development protocols. |
+| **[SETUP.md](./SETUP.md)** | **Beginners start here.** A fast minimal setup first, then separate step-by-step guides for Supabase, PaddleOCR (Docker), Whisper speech-to-text, Ollama local AI, Community, Redis, In-App Assistant, and the Android app. |
+| **[ARCHITECTURE.md](./ARCHITECTURE.md)** | **Plain-English system map.** Simple diagrams showing how the web app, mobile app, single-Node backend, OCR, Whisper, AI models, and Supabase fit together. |
+| **[FEATURES.md](./FEATURES.md)** | **Feature walkthrough.** Deeper explanation of the 8 core product modules and their clinical workflows. |
+| **[AGENTS.md](./AGENTS.md)** | **Contributor & safety rules.** Privacy, logging, RLS, and architecture rules every contributor should follow. |
 
 ---
 
-## Architecture & System Overview
-
-Health-On operates as a coordinated monorepo of specialized microservices, a web clinician dashboard, a mobile patient companion app, and a secure PostgreSQL datastore with Row-Level Security (RLS).
+## What's Inside (Simple Overview)
 
 ```mermaid
 flowchart TD
-    subgraph Clients["User Applications"]
-        WebDoctor["React Clinician Portal\n(Vite + Tailwind, Port 5173)"]
-        MobilePatient["Flutter Mobile App\n(Android, Port 4000 reverse)"]
-    end
+    Doctor["Doctor Web App (client/)\nReact + Vite • Port 5173"]
+    Patient["Patient Android App (mobile/)\nFlutter • Optional"]
+    API["Backend API (server/)\nSingle Node.js Process • Port 4000\n(Includes Community Services In-Process)"]
+    OCR["Lab Report OCR (PaddleOCRFastAPI/ + ocr/)\nDocker • Port 8000 • Optional"]
+    Whisper["Local Speech-to-Text (whisper-service/)\nFaster-Whisper • Port 8001 • Optional"]
+    Ollama["Local AI Models (Ollama)\nPort 11434 • Optional"]
+    Supabase[("Your Own Supabase Project\nPostgreSQL + Auth + Private Storage")]
 
-    subgraph Backend["Core API & Orchestration"]
-        NodeAPI["Node.js / Express API\n(HTTP & WebSockets, Port 4000)"]
-        Synthesizer["AI Brief & Check-In Synthesis\n(Gemini Flash-Lite / Rule Engine)"]
-        Assistant["Clinical In-App Assistant\n(Action Routing & Form Autofill)"]
-        AudioOrch["Consultation Audio Orchestrator\n(Dual-Device Ingestion & Gap Recovery)"]
-    end
-
-    subgraph Microservices["Specialized Microservices"]
-        OCR["PaddleOCR Service\n(FastAPI / Python, Port 8000)"]
-        WhisperSTT["Faster-Whisper STT Service\n(FastAPI / CUDA GPU, Port 8001)"]
-        RedisCache["Redis Audio Buffer Cache\n(Docker, Port 6379)"]
-        CommunityIdent["Community Identity Service\n(Isolated Port 4101)"]
-        CommunitySafety["Community Safety & Moderation\n(Gemini / Ollama, Port 4102)"]
-    end
-
-    subgraph Storage["Data & Security Layer"]
-        SupabaseDB[("Supabase PostgreSQL\n(Strict RLS on all tables)")]
-        SupabaseStorage[("Supabase Private Storage\n(Encrypted audio chunks & lab reports)")]
-    end
-
-    WebDoctor <-->|REST & Socket.IO| NodeAPI
-    MobilePatient <-->|HTTPS API & Audio Chunks| NodeAPI
-
-    NodeAPI --> Synthesizer
-    NodeAPI --> Assistant
-    NodeAPI --> AudioOrch
-
-    NodeAPI <-->|Document Parsing| OCR
-    AudioOrch <-->|Speech-to-Text| WhisperSTT
-    AudioOrch <-->|Chunk Caching| RedisCache
-    NodeAPI <-->|Identity Isolation| CommunityIdent
-    NodeAPI <-->|Content Screening| CommunitySafety
-
-    NodeAPI <-->|PostgreSQL Queries & RLS| SupabaseDB
-    AudioOrch <-->|Persistent Chunks & Notes| SupabaseStorage
+    Doctor <-->|REST + Socket.IO| API
+    Patient <-->|HTTPS + Audio Chunks| API
+    API <-->|PDF & Photo Parsing| OCR
+    API <-->|Audio Transcription| Whisper
+    API <-->|Drafting, Similarity, Assistant, Moderation| Ollama
+    API <-->|Database + Encrypted Files| Supabase
 ```
 
----
-
-## Core Modules & Capabilities
-
-### 1. AI-Powered Prenatal Surveillance & Check-In Cadence
-Continuous prenatal monitoring between scheduled hospital visits designed to minimize survey fatigue while flagging acute complications (such as preeclampsia, intrauterine growth restriction, or depression):
-- **Tier 1 — Routine Weekly Milestone Review (Every 7 Days)**: A 4-step progressive wizard dynamically tailored to gestational age (Trimester 1 morning sickness & hyperemesis, Trimester 2 quickening & fetal movement, Trimester 3/Term labor vs Braxton Hicks, mental health screening via EPDS/GAD-2, vitamin adherence).
-- **Tier 2 — 30-Second Quick Pulse (Every 2–4 Days)**: 1-to-5 visual comfort scale with one-tap symptom chips (`Nausea`, `Pelvic pressure`, `Swelling`, `Headache`, `Fatigue`, `Heartburn`).
-- **Tier 3 — 24/7 Ad-Hoc Concern Logger**: Always accessible for unscheduled issues, pain, spotting, or reduced fetal kicks.
-- **Emergency Intercept Shield**: Immediate detection of red-flag symptoms (severe unilateral headache, visual scotoma, epigastric pain, bleeding) with instant emergency guidance and clinic hotline triggers.
-
-### 2. Pre-Visit 30-Second AI Clinical Brief
-Clinicians spend less than 30 seconds before entering the consultation room understanding the patient's longitudinal trajectory:
-- **Interval-Scoped Synthesis**: Summarizes strictly what occurred *between* the previous appointment and the upcoming visit.
-- **Triage Priority Badging**: Automatically classifies status as **Red** (urgent attention needed), **Amber** (review required), or **Green** (reassuring progression).
-- **Trajectory Trend Analysis**: Highlights whether symptoms (e.g. swelling or nausea) are worsening, stable, or resolving.
-- **Deterministic Offline Fallback**: If LLM provider limits or network disconnects occur, an offline clinical rule matching engine synthesizes the brief deterministically with 100% operational uptime.
-
-### 3. Ambient Dual-Device Consultation Audio & Clinical Notes Drafter
-Ambient recording inside the examination room without altering doctor-patient interaction:
-- **Dual-Device Synchronized Recording**: Both doctor (web browser) and patient (mobile app) can record simultaneously to overcome directional noise and distance.
-- **Streaming Audio Chunks**: 15–25 second chunks uploaded idempotently with cryptographic hashing and pause detection (`SILENCE_DBFS = -45 dB`).
-- **Resilient Gap Recovery**: Automatic reconciliation for dropped network packets or delayed chunks.
-- **STT Provider Agnostic**: Seamlessly switches between local CUDA-accelerated **Faster-Whisper** (`port 8001`) and **Sarvam AI** cloud speech models.
-- **Automated SOAP Notes Draft**: Automatically drafts structured clinical consultation notes (Subjective, Objective, Assessment, Plan) with immediate clinician review, editing, and approval.
-
-### 4. Automated Lab Report Digitization (OCR)
-- **FastAPI + PaddleOCR Microservice**: Extracts machine-printed and scanned physical paper reports (CBC, iron panels, glucose tolerance, urine protein).
-- **Metric Normalization Dictionary**: Normalizes hospital-specific variations (e.g. `"HGB"`, `"Hb"`, `"Hgb"` $\rightarrow$ `"hemoglobin"`) into standardized units and reference ranges.
-- **Safety Triage**: Unmatched or low-confidence metrics are flagged for human clinician verification before landing in the longitudinal patient timeline.
-
-### 5. Longitudinal Vitals & Clinical Alerting
-- Real-time charting for Systolic/Diastolic Blood Pressure, Maternal Pulse, Fundal Height, Fetal Heart Rate (FHR), and Maternal Weight.
-- Visual clinical threshold alerts (e.g., blood pressure $\ge$ 140/90 mmHg for preeclampsia surveillance; abnormal fetal heart rate ranges).
-- Integration with Android Health Connect for connected home BP cuffs and scales.
-
-### 6. Clinical In-App Assistant
-- Embedded agentic AI assistant capable of multi-round reasoning, reading active screen contents, navigating patient records, and safely autofilling appointment details and checklists.
-- Operates under strict clinician confirmation: the assistant prepares the data, but the clinician clicks the final button.
-
-### 7. Post-Visit Action Checklists & Medication Decision Support
-- Digital consultation notes, prescribed medications, and follow-up lab orders instantly translate into an interactive checklist on the patient's mobile device.
-- Cross-references gestational safety categories, known maternal allergies, and contraindications before prescriptions are finalized.
-
-### 8. Anonymous Peer-Support Community Subsystem
-- **Zero-Knowledge 3-Tier Identity Isolation**: Complete architectural decoupling between Supabase Auth IDs, internal community pseudonyms, and public handles. Doctors and moderators cannot deanonymize users without a formal multi-party reveal audit.
-- **Automated AI Safety & Moderation**: Dual moderation pipeline using Google Gemini or local Ollama to sanitize PII (phone numbers, addresses, personal names) and screen for distress before publication.
-- **Background Notification Sweeper**: Push notification worker delivering empathetic check-in reminders and community replies.
+> **Good news for beginners:** You do **not** need a GPU, Docker, paid API keys, or an Android phone just to run the core app. Start with **Supabase + Backend API + Doctor Web App** in [SETUP.md](./SETUP.md), then turn on extra modules whenever you need them.
 
 ---
 
-## Monorepo Directory Map
+## Local-First AI Defaults
 
-```text
-health-on-project/
-├── client/                     # Clinician web dashboard (React 18, Vite, Tailwind CSS)
-│   ├── src/components/         # Reusable UI, consult audio review, clinical brief cards
-│   ├── src/pages/              # Clinician, patient portal, and appointment routes
-│   └── .env.example            # Web client environment template
-├── server/                     # Core backend API (Node.js, Express, Socket.IO)
-│   ├── src/controllers/        # Express request controllers (checkin, audio, OCR, auth)
-│   ├── src/services/           # Synthesis engines, AI drafters, envelope encryption
-│   ├── src/community/          # Zero-knowledge community identity & safety services
-│   ├── src/config/             # Centralized runtime configuration & threshold limits
-│   ├── scripts/                # Database verification, key generation, migration utilities
-│   └── .env.example            # Master backend environment template
-├── mobile/                     # Patient companion mobile app (Flutter / Android)
-│   ├── lib/                    # MVC architecture, check-in wizards, audio recorder
-│   ├── android/                # Native Android manifests, permissions, audio services
-│   ├── test/                   # Flutter unit & widget tests
-│   └── config.example.json     # Mobile configuration template
-├── PaddleOCRFastAPI/           # Document OCR microservice (FastAPI + PaddleOCR)
-│   ├── main.py                 # FastAPI server exposing /ocr/predict endpoints
-│   ├── Dockerfile              # Multi-stage container definition
-│   └── requirements.txt        # Python dependency manifest
-├── whisper-service/            # Local Speech-to-Text microservice (Faster-Whisper)
-│   ├── main.py                 # Streaming & batch audio transcription endpoints
-│   ├── run.sh                  # Local execution script with CUDA LD_LIBRARY_PATH
-│   └── requirements.txt        # Python dependencies (fastapi, faster-whisper, av)
-├── supabase/                   # Supabase database configuration
-│   ├── migrations/             # Timestamped SQL migrations with RLS policies
-│   ├── seed/                   # Synthetic development seed data
-│   └── config.toml             # Supabase CLI configuration
-├── docs/                       # Specifications, walk-throughs & architecture audits
-│   ├── consult-audio/          # Audio pipeline implementation plans & walk-throughs
-│   ├── prenatal-checkin/       # In-depth clinical brief and check-in documentation
-│   └── SETUP.md                # Dedicated full setup guide for Windows & Linux
-├── tools/                      # Diagnostic CLI tools (whisper tests, audio simulation)
-├── setup.sh                    # Linux / macOS automated environment setup script
-├── setup.bat                   # Windows CMD automated setup script
-├── setup.ps1                   # Windows PowerShell automated setup script
-├── start-all.sh                # Linux / macOS all-in-one multi-service launcher
-├── start-all.bat               # Windows all-in-one multi-service launcher
-├── SETUP.md                    # Comprehensive Windows & Linux setup instructions
-└── README.md                   # Monorepo overview and documentation root
-```
+Everything that uses AI or speech-to-text is configured to run **locally** by default, so your data stays on your machine and you can test without paying for cloud APIs:
+
+| Feature | Default (Local) | Optional Cloud Switch |
+|---|---|---|
+| Consultation speech-to-text | `local` (Whisper on port `8001`) | `sarvam` (requires `SARVAM_API_KEY`) or `fake` |
+| Clinical notes drafting | `local` (Ollama `qwen3:8b`) | `gemini` (`gemini-flash-lite-latest`) or `fake` |
+| Patient similarity | `local` (Ollama `qwen3:8b`) | `gemini` (`gemini-flash-lite-latest`) or `fake` |
+| In-app assistant | `ollama` (`gemma4:e4b`) | `gemini` (`gemini-flash-lite-latest`) |
+| Community moderation | `ollama` *(bypassed with `COMMUNITY_LLM_BYPASS=true` in local dev scripts)* | `gemini` (`gemini-flash-lite-latest`) |
+| **Prenatal check-in AI brief** | **Rule-based fallback** *(note: **Ollama is not wired here yet**)* | `GEMINI_API_KEY` (`gemini-flash-lite-latest`) |
+
+See **[SETUP.md](./SETUP.md)** for exact `.env` settings for every option.
 
 ---
 
-## Safety, Privacy & Clinical Compliance Principles
+## Core Features at a Glance
 
-> [!IMPORTANT]
-> Every developer and agent contributing to this repository must strictly adhere to these core safety mandates:
-
-1. **Flags and Prioritises — Never Diagnoses**:
-   - The platform strictly generates triage flags, longitudinal trajectories, and discussion topics. No AI output, UI label, or notification may state a clinical diagnosis.
-2. **Zero Protected Health Information (PHI) in Telemetry**:
-   - No patient names, audio files, transcript texts, or health measurements may appear in application console logs, error payloads, or analytics. Telemetry is restricted to anonymized IDs, counts, timestamps, and HTTP status codes.
-3. **Synthetic Test Data Only**:
-   - All automated test suites, fixtures, seed files, and mock payloads strictly use synthetic placeholder data. Real patient records are never used in test environments.
-4. **Row-Level Security (RLS) & Envelope Encryption**:
-   - Every single database table enforces PostgreSQL Row-Level Security. Uploaded medical reports and audio chunks are protected with envelope encryption (AES-256-GCM with RSA-4096 key wrapping).
-5. **Deterministic Offline Resilience**:
-   - When AI providers or network uplinks are degraded, critical clinical operations (such as pre-visit brief generation) smoothly fall back to deterministic clinical rule matching without service interruption.
+1. **Prenatal Check-In Cadence** — Weekly milestone reviews, 30-second quick pulses, an always-open concern logger, and an emergency red-flag warning screen.
+2. **Pre-Visit Clinical Brief** — Short summary of what changed between appointments, with Red/Amber/Green priority flags. Uses Gemini when configured or a deterministic rule-based engine offline (**no Ollama support yet**).
+3. **Consultation Audio & Draft Notes** — Doctor (web) and patient (Android) can record together in short chunks (`15–25s`), transcribe via local Whisper or Sarvam, and generate editable draft notes for the doctor to review and approve.
+4. **Lab Report Digitization (OCR)** — Reads digital PDFs directly with `pdfplumber`/`PyMuPDF`, and falls back to **PaddleOCR 3.7 (`PP-OCRv6_small`)** for scans and photos. Standardizes test names (e.g., `HGB` / `Hb` → `hemoglobin`) and flags uncertain rows for human review.
+5. **Vitals & Home Monitoring** — Tracks BP, pulse, fetal heart rate, fundal height, weight, and optional Android Health Connect readings.
+6. **In-App Assistant (Optional)** — Helps doctors navigate pages and fill forms—always waiting for the doctor to confirm before saving or sending.
+7. **Post-Visit Checklists & Medication Checks** — Turns visit plans into patient checklists and checks draft prescriptions against allergies and reference rules.
+8. **Anonymous Peer-Support Community** — Separates a patient's real identity from their community handle and runs **in-process** inside the main Node.js API (no separate 4-terminal setup required).
 
 ---
 
-## Quick Start & Setup
+## 5-Minute Quick Start (Core App)
 
-For full, step-by-step instructions for **Windows** and **Linux** machines, refer to the dedicated setup guide:
+Full beginner instructions (including Windows CMD/PowerShell and Supabase setup) are in **[SETUP.md](./SETUP.md)**.
 
-👉 **[Read the Full Windows & Linux Setup Guide (SETUP.md)](./SETUP.md)**
-
-### Automated One-Command Setup
-
-**On Linux / macOS:**
+**Linux / macOS:**
 ```bash
+git clone https://github.com/Jayant-Chaudhary/health-on-project.git
+cd health-on-project
 ./setup.sh
 ```
 
-**On Windows (PowerShell):**
+**Windows (PowerShell):**
 ```powershell
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 .\setup.ps1
 ```
 
-**On Windows (Command Prompt):**
+**Windows (Command Prompt):**
 ```cmd
 setup.bat
 ```
 
-### Starting All Services
+These scripts only do the minimal basics:
+- check Node.js (`>= 20`, recommended `24`) and npm,
+- copy `server/.env.example` → `server/.env` and `client/.env.example` → `client/.env`,
+- install npm packages in `server/` and `client/`,
+- generate a **4096-bit RSA keypair** for encrypting uploaded files.
 
-**On Linux / macOS:**
-```bash
-./start-all.sh
-# Options: ./start-all.sh --core-only | --with-ocr | --with-redis | --status | --stop
-```
-
-**On Windows:**
-```cmd
-start-all.bat
-```
-*(Or `.\start-all.ps1` in PowerShell)*
-
----
-
-## Automated Verification & Testing
-
-Verify that your local environment is functioning correctly by running the automated test suites:
-
-### Backend Test Suite (Node.js & Express)
-```bash
-cd server
-npm test
-```
-*Runs 26 test suites (430+ unit and integration tests) covering check-in synthesis, consultation audio state machines, RLS validation, and role guards.*
-
-### Frontend Test Suite (React & Vitest)
-```bash
-cd client
-npm test
-```
-*Runs React component tests covering clinical brief cards, priority tiers, and consultation audio modals.*
-
-### Mobile Test Suite (Flutter)
-```bash
-cd mobile
-flutter test
-```
-*Tests multi-tier check-in wizard flows, comfort score pickers, and interval calculations.*
+Then:
+1. Create your own free project at [supabase.com](https://supabase.com), run the migrations in `supabase/migrations/`, and paste your Supabase URL and keys into `server/.env` and `client/.env` (step-by-step in [SETUP.md](./SETUP.md#part-2-full-supabase-setup-guide)).
+2. Start the core app:
+   - Linux / macOS: `./start-all.sh --core-only`
+   - Windows PowerShell: `.\start-all.ps1 -CoreOnly`
+   - Windows CMD: `start-all.bat`
+3. Open **http://localhost:5173** in your browser.
 
 ---
 
-## Documentation Links
+## Project Folder Map
 
-- **[SETUP.md](./SETUP.md)** — Exhaustive Windows & Linux setup instructions.
-- **[ARCHITECTURE.md](./ARCHITECTURE.md)** — System architecture, topology, database models, and security.
-- **[FEATURES.md](./FEATURES.md)** — Comprehensive deep dive into the 8 core clinical features.
-- **[AGENTS.md](./AGENTS.md)** — Standing agent guidelines and clinical safety principles.
-- **[docs/prenatal-checkin/PRENATAL_CHECKIN_AND_AI_BRIEF.md](./docs/prenatal-checkin/PRENATAL_CHECKIN_AND_AI_BRIEF.md)** — Prenatal check-in architecture and clinical brief schema.
-- **[docs/consult-audio/IMPLEMENTATION.md](./docs/consult-audio/IMPLEMENTATION.md)** — Dual-device consultation audio pipeline technical specifications.
-- **[docs/consult-audio/LOCAL_TESTING_GUIDE.md](./docs/consult-audio/LOCAL_TESTING_GUIDE.md)** — Audio pipeline local testing runbook.
-- **[mobile/README.md](./mobile/README.md)** — Flutter mobile companion application guide.
-- **[docs/deploy-railway.md](./docs/deploy-railway.md)** — Cloud deployment instructions on Railway / Render.
+```text
+health-on-project/
+├── client/             # Doctor web dashboard (React, Vite, Tailwind CSS)
+├── server/             # Single-Node backend API (Express, Socket.IO, Community in-process)
+├── mobile/             # Optional Android patient app (Flutter)
+├── PaddleOCRFastAPI/   # FastAPI wrapper + Docker setup for lab-report OCR
+├── ocr/                # Core PDF/OCR extraction pipeline (called by PaddleOCRFastAPI)
+├── whisper-service/    # Optional local Faster-Whisper speech-to-text server
+├── supabase/           # Database migrations (42 files), config.toml, seeds, role template
+├── docs/               # Deep-dive feature specs and technical guides
+├── tools/              # Developer simulation and testing helpers
+├── setup.sh/.ps1/.bat  # Minimal cross-platform setup scripts
+├── start-all.sh/.ps1/.bat  # Local launchers (default to COMMUNITY_LLM_BYPASS=true in dev)
+├── SETUP.md            # Beginner-friendly setup guide (start here!)
+├── ARCHITECTURE.md     # Plain-English architecture & data flows
+├── FEATURES.md         # Core feature descriptions
+├── AGENTS.md           # Safety, privacy & contributor rules
+└── LICENSE             # Apache License 2.0
+```
 
 ---
 
-## License
+## Running Tests
 
-This project is licensed under the Apache License 2.0 or individual software licenses specified within component subdirectories.
+```bash
+# Backend API tests (91 test suites, Jest)
+cd server && npm test
+
+# Doctor web app tests (Vitest)
+cd client && npm test
+
+# OCR routing & parsing unit tests (no PaddleOCR install needed)
+cd ocr && python3 -m unittest discover -s tests
+
+# Mobile app tests (requires Flutter SDK)
+cd mobile && flutter test
+```
+
+---
+
+## Privacy & Safety Summary
+
+- **Never diagnoses:** UI copy and AI outputs only flag, summarize, and prioritize.
+- **No sensitive data in logs:** Logs record IDs, counts, timings, and status codes—not names, audio, transcripts, or lab values.
+- **Row-Level Security (RLS):** Enabled across database tables (including `appointment_lab_reports` in migration `20261105000000_oss_storage_and_rls_fixes.sql`).
+- **Encrypted private storage:** Uploaded lab reports, prescriptions, and consultation audio are encrypted with **AES-256-GCM + RSA-4096** before being stored in private Supabase Storage buckets.
+- **Synthetic data only:** All seeds, fixtures, and tests use fake placeholder data. No Firebase credentials are included in this repository.
+
+---
+
+## Contributing & License
+
+Contributions for **OSS26** and beyond are welcome! Please read [AGENTS.md](./AGENTS.md) before opening a pull request so changes follow the project's safety, privacy, and testing rules.
+
+Licensed under the **[Apache License 2.0](./LICENSE)**. Third-party vendored components (such as `PaddleOCRFastAPI/`) keep their own license files in their subdirectories.

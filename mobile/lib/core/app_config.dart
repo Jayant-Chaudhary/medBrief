@@ -8,11 +8,11 @@ class AppConfig {
   const AppConfig.fromEnvironment()
     : supabaseUrl = const String.fromEnvironment(
         'SUPABASE_URL',
-        defaultValue: 'https://bgvnqpjxhflsjuebqvdr.supabase.co',
+        defaultValue: '',
       ),
       supabaseKey = const String.fromEnvironment(
         'SUPABASE_PUBLISHABLE_KEY',
-        defaultValue: 'sb_publishable_QTXvGbJOaEivta3Tv99v5A_aRnPno7f',
+        defaultValue: '',
       ),
       apiBaseUrl = const String.fromEnvironment(
         'API_BASE_URL',

@@ -51,7 +51,8 @@ app.*.map.json
 config.json
 config.local.json
 
-# Firebase project config is supplied per environment.
+# Firebase project config is supplied per environment (optional, push notifications only).
+/android/google-services.json
 /android/app/google-services.json
 
 # Kotlin compiler cache

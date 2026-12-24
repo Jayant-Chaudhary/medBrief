@@ -1,546 +1,537 @@
-# Health-On (MedBrief) — Complete Setup & Installation Guide
+# Health-On (MedBrief) — Beginner-Friendly Setup Guide
 
-This guide provides end-to-end instructions for installing, configuring, and running the **Health-On (MedBrief)** maternal health platform on both **Windows** (PowerShell / Command Prompt) and **Linux** (Ubuntu, Debian, Fedora, Arch, WSL2).
+Welcome! This guide explains how to set up **Health-On (MedBrief)** on your own computer using **your own free Supabase project**—in plain, simple language.
+
+You do **not** have to install everything on day one. Follow **Part 1** to get the basic app running in minutes, then pick only the extra parts you actually want to use from **Part 3**.
 
 ---
 
 ## Table of Contents
 
-1. [Prerequisites Matrix](#1-prerequisites-matrix)
-2. [Automated 1-Step Setup](#2-automated-1-step-setup)
-   - [Linux / macOS Auto-Setup](#linux--macos-auto-setup)
-   - [Windows Auto-Setup](#windows-auto-setup)
-3. [Manual Step-by-Step Installation](#3-manual-step-by-step-installation)
-   - [Step 1: Clone & Repository Structure](#step-1-clone--repository-structure)
-   - [Step 2: Environment Configuration (.env files)](#step-2-environment-configuration-env-files)
-   - [Step 3: Supabase Database & Storage Setup](#step-3-supabase-database--storage-setup)
-   - [Step 4: Backend API Server (`server/`)](#step-4-backend-api-server-server)
-   - [Step 5: React Doctor Dashboard (`client/`)](#step-5-react-doctor-dashboard-client)
-   - [Step 6: Document OCR Microservice (`PaddleOCRFastAPI/`)](#step-6-document-ocr-microservice-paddleocrfastapi)
-   - [Step 7: Whisper Speech-to-Text Microservice (`whisper-service/`)](#step-7-whisper-speech-to-text-microservice-whisper-service)
-   - [Step 8: Redis Audio Cache (Optional)](#step-8-redis-audio-cache-optional)
-   - [Step 9: Mobile Patient App (`mobile/`)](#step-9-mobile-patient-app-mobile)
-   - [Step 10: Community Peer Support Subsystem (Optional)](#step-10-community-peer-support-subsystem-optional)
-4. [Running the Full Stack](#4-running-the-full-stack)
-   - [Multi-Service Launcher Scripts](#multi-service-launcher-scripts)
-   - [Service Port & Health Check Matrix](#service-port--health-check-matrix)
-5. [Operating System Gotchas & Troubleshooting](#5-operating-system-gotchas--troubleshooting)
-   - [Windows-Specific Troubleshooting](#windows-specific-troubleshooting)
-   - [Linux-Specific Troubleshooting](#linux-specific-troubleshooting)
-   - [Authentication & Supabase Troubleshooting](#authentication--supabase-troubleshooting)
+- [Before You Begin: What Parts Exist?](#before-you-begin-what-parts-exist)
+- [Part 1: Minimal Setup (Start Here — ~10 Minutes)](#part-1-minimal-setup-start-here--10-minutes)
+- [Part 2: Full Supabase Setup Guide](#part-2-full-supabase-setup-guide)
+- [Part 3: Independent Module Guides (Install Only What You Need)](#part-3-independent-module-guides-install-only-what-you-need)
+  - [3A. Lab Report OCR (PaddleOCR via Docker — Recommended)](#3a-lab-report-ocr-paddleocr-via-docker--recommended)
+  - [3B. Local Speech-to-Text (Faster-Whisper)](#3b-local-speech-to-text-faster-whisper)
+  - [3C. Local AI Models (Ollama) — and How to Switch to Cloud (Gemini / Sarvam)](#3c-local-ai-models-ollama--and-how-to-switch-to-cloud-gemini--sarvam)
+  - [3D. Anonymous Community (Single-Node Mode)](#3d-anonymous-community-single-node-mode)
+  - [3E. In-App Assistant (Doctor Helper Button)](#3e-in-app-assistant-doctor-helper-button)
+  - [3F. Redis Audio Cache](#3f-redis-audio-cache)
+  - [3G. Android Patient App (Flutter)](#3g-android-patient-app-flutter)
+- [Part 4: Verify Everything & Run Tests](#part-4-verify-everything--run-tests)
+- [Part 5: Common Problems & Simple Fixes](#part-5-common-problems--simple-fixes)
 
 ---
 
-## 1. Prerequisites Matrix
+## Before You Begin: What Parts Exist?
 
-Before installing, ensure your host machine has the required runtimes and tools installed:
+| Component | Required? | Port | Health Check | What it does |
+|---|---|---|---|---|
+| **Your Supabase Project** | **Yes** | Cloud | Supabase Dashboard | Stores your database tables, user accounts, and encrypted files. |
+| **Backend API (`server/`)** | **Yes** | `4000` | `http://localhost:4000/health` | Single Node.js server handling REST API, Socket.IO, and (if configured) Community services inside the same process. |
+| **Doctor Web App (`client/`)** | **Yes** | `5173` | `http://localhost:5173` | React website doctors use for patients, visits, reports, and notes. |
+| **PaddleOCR (`PaddleOCRFastAPI/`)** | Optional | `8000` | `http://127.0.0.1:8000/health` | Reads uploaded lab report PDFs and photos. Best run with **Docker**. |
+| **Whisper STT (`whisper-service/`)** | Optional | `8001` | `http://127.0.0.1:8001/health` | Turns consultation audio into text locally (no cloud key needed). |
+| **Ollama (Local AI)** | Optional | `11434` | `ollama list` | Runs AI models on your own computer for notes drafting, similarity, assistant, and community screening. |
+| **Redis** | Optional | `6379` | `redis-cli ping` | Temporary speed cache for consultation audio chunks. |
+| **Flutter Mobile App (`mobile/`)** | Optional | Phone / Emulator | — | Android app for patients (check-ins, reports, recording, community). |
 
-| Tool / Runtime | Minimum Version | Windows Installation Command | Linux (Ubuntu/Debian) Command |
-|---|---|---|---|
-| **Node.js** | `>= 20.12.0` (Recommended: **v24**) | `winget install OpenJS.NodeJS.LTS` | `curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.7/install.sh \| bash && nvm install 24` |
-| **npm** | `>= 10.0.0` | Bundled with Node.js | Bundled with Node.js |
-| **Python** | `3.10` – `3.12` | `winget install Python.Python.3.12` | `sudo apt update && sudo apt install python3 python3-pip python3-venv python3-dev` |
-| **Git** | `>= 2.30` | `winget install Git.Git` | `sudo apt install git` |
-| **Docker Desktop** *(Optional, for Redis/OCR)* | `>= 24.0` | `winget install Docker.DockerDesktop` | `sudo apt install docker.io docker-compose-v2` |
-| **Flutter SDK** *(Optional, for Mobile App)* | `>= 3.22.0` | Download from [flutter.dev](https://docs.flutter.dev/get-started/install/windows/mobile) | Download from [flutter.dev](https://docs.flutter.dev/get-started/install/linux/mobile) |
-| **Android Platform Tools (ADB)** | Current | Included in Android Studio or `winget install Google.PlatformTools` | `sudo apt install adb` |
-| **PostgreSQL CLI (`psql`)** *(Optional for community scripts)* | `>= 14.0` | `winget install PostgreSQL.PostgreSQL` | `sudo apt install postgresql-client` |
-| **FFmpeg** *(For audio conversion)* | `>= 4.4` | `winget install Gyan.FFmpeg` | `sudo apt install ffmpeg` |
-
-> [!TIP]
-> **Node.js 24 Note**: MedBrief services use Node's native `--env-file` parameter. Using Node 20.12+ or Node 24 avoids external env loading discrepancies.
+> **Important note on Check-in AI:** The prenatal check-in summary (`server/src/services/checkinAi.service.js`) does **not** have an Ollama/local LLM option yet. Without a `GEMINI_API_KEY`, it automatically uses a built-in **rule-based fallback** so it still works offline with zero cost.
 
 ---
 
-## 2. Automated 1-Step Setup
+## Part 1: Minimal Setup (Start Here — ~10 Minutes)
 
-We provide automated setup scripts that verify prerequisites, create `.env` and `config.json` files from templates, install all Node.js and Python dependencies, and prepare your workspace.
+This gets the **Doctor Web App + Backend API + Supabase** working on your laptop with **no Docker, no GPU, no Python, no Flutter, and no paid API keys**.
 
-### Linux / macOS Auto-Setup
+### Step 1: Install the 2 basic tools
+- **Node.js 20 or newer (recommended: v24)** — download from [nodejs.org](https://nodejs.org/). (Comes with `npm`.)
+- **Git** — download from [git-scm.com](https://git-scm.com/).
 
-1. Open your terminal in the repository root:
-   ```bash
-   chmod +x setup.sh start-all.sh
-   ./setup.sh
-   ```
-2. The script will:
-   - Check Node.js, Python, Git, Docker, and Flutter.
-   - Automatically copy `server/.env.example` $\rightarrow$ `server/.env` if not present.
-   - Automatically copy `client/.env.example` $\rightarrow$ `client/.env` if not present.
-   - Automatically copy `mobile/config.example.json` $\rightarrow$ `mobile/config.json` if not present.
-   - Install backend dependencies (`server/npm install`).
-   - Install frontend dependencies (`client/npm install`).
-   - Create Python virtual environments and install packages for `PaddleOCRFastAPI` and `whisper-service`.
-   - Install Flutter dependencies (`mobile/flutter pub get`) if Flutter is detected.
-   - Generate encryption keypairs for storage envelope encryption.
-3. Start all services:
-   ```bash
-   ./start-all.sh
-   ```
-
----
-
-### Windows Auto-Setup
-
-You can use either **PowerShell** or standard **Command Prompt (CMD)**:
-
-#### Option A: Using PowerShell (Recommended)
-1. Open PowerShell **as Administrator** or standard user and allow script execution:
-   ```powershell
-   Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-   ```
-2. Navigate to the project root and run:
-   ```powershell
-   .\setup.ps1
-   ```
-3. Start all services:
-   ```powershell
-   .\start-all.ps1
-   ```
-
-#### Option B: Using Command Prompt (CMD)
-1. Navigate to the project root and run:
-   ```cmd
-   setup.bat
-   ```
-2. Start all services:
-   ```cmd
-   start-all.bat
-   ```
-
----
-
-## 3. Manual Step-by-Step Installation
-
-If you prefer to configure each component manually or are troubleshooting a specific service, follow the detailed steps below.
-
-### Step 1: Clone & Repository Structure
-
-Ensure you are in the project root:
+Check they work:
 ```bash
+node -v    # should print v20.x or v24.x
+npm -v     # should print 10.x or higher
+git --version
+```
+
+### Step 2: Clone the project and run the minimal setup script
+```bash
+git clone https://github.com/Jayant-Chaudhary/health-on-project.git
 cd health-on-project
 ```
 
-Verify the key directories exist:
-- `server/` — Node.js Express backend
-- `client/` — React Vite clinician web dashboard
-- `mobile/` — Flutter mobile companion app
-- `PaddleOCRFastAPI/` — Python PaddleOCR service
-- `whisper-service/` — Faster-Whisper local STT service
-- `supabase/` — PostgreSQL migrations and schemas
+Run the setup script for your computer:
 
----
+- **Linux / macOS:**
+  ```bash
+  chmod +x setup.sh start-all.sh
+  ./setup.sh
+  ```
+- **Windows (PowerShell):**
+  ```powershell
+  Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+  .\setup.ps1
+  ```
+- **Windows (Command Prompt / CMD):**
+  ```cmd
+  setup.bat
+  ```
 
-### Step 2: Environment Configuration (.env files)
+What this script does (and nothing extra):
+1. Checks `node`, `npm`, and `git`.
+2. Copies `server/.env.example` → `server/.env` and `client/.env.example` → `client/.env` (it never overwrites existing `.env` files).
+3. Runs `npm install` inside `server/` and `client/`.
+4. Generates a **4096-bit RSA keypair** (used to encrypt uploaded files) and saves it to `server/.env`.
 
-#### 1. Backend API (`server/.env`)
-Copy the template:
-- **Linux/macOS**: `cp server/.env.example server/.env`
-- **Windows (PowerShell)**: `Copy-Item server\.env.example server\.env`
-- **Windows (CMD)**: `copy server\.env.example server\.env`
+### Step 3: Set up your own Supabase project
+Follow **[Part 2: Full Supabase Setup Guide](#part-2-full-supabase-setup-guide)** right below to:
+1. Create a free project at [supabase.com](https://supabase.com).
+2. Apply all **42 migrations** (which build all tables, security rules, the `metric_dictionary`, and the 3 private storage buckets).
+3. Run `supabase/seed/seed.sql` for sample questionnaire/checklist/quick-action templates.
+4. Set the Auth redirect URLs.
 
-Open `server/.env` and configure your credentials:
+### Step 4: Fill in the minimum `.env` values
+
+Open **`server/.env`** and update these lines with your own Supabase keys (from **Supabase Dashboard → Project Settings → API**):
 ```env
 PORT=4000
-HOST=0.0.0.0
 NODE_ENV=development
 CLIENT_APP_URL=http://localhost:5173
 
-# Supabase Credentials (from Supabase Dashboard -> Project Settings -> API)
+# From your own Supabase project
 SUPABASE_URL=https://your-project-id.supabase.co
 SUPABASE_ANON_KEY=your-supabase-anon-key
 SUPABASE_SERVICE_ROLE_KEY=your-supabase-service-role-key
 
-# AI & LLM Provider (Google Gemini)
-GEMINI_API_KEY=your-gemini-api-key
-GEMINI_MODEL=gemini-flash-lite-latest
-
-# Microservice URLs
-OCR_SERVICE_URL=http://localhost:8000
-WHISPER_SERVICE_URL=http://localhost:8001
-REDIS_URL=redis://127.0.0.1:6379
-
-# Storage Envelope Encryption (generate with `npm run generate-keys` in server/)
-STORAGE_ENCRYPTION_KEY_ID="v1"
-STORAGE_ENCRYPTION_RSA_PUBLIC_KEY="<base64-public-key>"
-STORAGE_ENCRYPTION_RSA_PRIVATE_KEY="<base64-private-key>"
-
-# Development mode self-verification for clinicians
+# Let newly registered doctors verify themselves during local development
 DEMO_SELF_VERIFY=true
-LOG_LEVEL=debug
+
+# Secret strings for local development (change to random long strings in production)
+SESSION_TOKEN_SECRET=change-this-to-a-long-random-string
+STORAGE_PROXY_HMAC_SECRET=change-this-to-another-long-random-string
 ```
+*(Leave `STORAGE_ENCRYPTION_RSA_PUBLIC_KEY` and `STORAGE_ENCRYPTION_RSA_PRIVATE_KEY` as generated by `setup.*`!)*
 
-#### 2. Clinician Web Client (`client/.env`)
-Copy the template:
-- **Linux/macOS**: `cp client/.env.example client/.env`
-- **Windows (PowerShell)**: `Copy-Item client\.env.example client\.env`
-- **Windows (CMD)**: `copy client\.env.example client\.env`
-
-Configure `client/.env`:
+Open **`client/.env`** and update:
 ```env
 VITE_SUPABASE_URL=https://your-project-id.supabase.co
 VITE_SUPABASE_ANON_KEY=your-supabase-anon-key
 VITE_API_BASE_URL=http://localhost:4000
-VITE_DEBUG_API=true
-VITE_PATIENT_SIMILARITY_ENABLED=true
-VITE_PATIENT_SIMILARITY_USE_SYNTHETIC_DATA=true
-VITE_ASSISTANT_ENABLED=true
 ```
 
-#### 3. Mobile Companion App (`mobile/config.json`)
-Copy the template:
-- **Linux/macOS**: `cp mobile/config.example.json mobile/config.json`
-- **Windows (PowerShell)**: `Copy-Item mobile\config.example.json mobile\config.json`
-- **Windows (CMD)**: `copy mobile\config.example.json mobile\config.json`
+> **Never share or commit `.env` files.** They are already listed in `.gitignore`. Especially never put `SUPABASE_SERVICE_ROLE_KEY` into `client/.env` or `mobile/config.json`.
 
-Ensure `mobile/config.json` points to:
-```json
-{
-  "SUPABASE_URL": "https://your-project-id.supabase.co",
-  "SUPABASE_PUBLISHABLE_KEY": "your-supabase-anon-key",
-  "API_BASE_URL": "http://127.0.0.1:4000"
-}
-```
+### Step 5: Start the app
+- **Linux / macOS:** `./start-all.sh --core-only`
+- **Windows (PowerShell):** `.\start-all.ps1 -CoreOnly`
+- **Windows (Command Prompt):** `start-all.bat`
 
----
+Wait a few seconds, then open:
+- **Backend health check:** `http://localhost:4000/health` (should show `{"status":"ok",...}`)
+- **Doctor Web App:** `http://localhost:5173`
 
-### Step 3: Supabase Database & Storage Setup
-
-Health-On uses Supabase PostgreSQL with strict Row-Level Security (RLS) and private Storage Buckets.
-
-#### 1. Hosted Supabase (Recommended)
-1. Create a free project at [supabase.com](https://supabase.com).
-2. Go to **SQL Editor** in the Supabase Dashboard.
-3. Apply the migration scripts located in `supabase/migrations/` in chronological order:
-   - `20260919000000_init_schema.sql`
-   - `20260921000000_add_clinician_details.sql`
-   - `20260921000001_update_clinician_verification.sql`
-   - `20260923000000_expand_metric_dictionary.sql`
-   - `20260924000000_reports_sharing_and_profiles.sql`
-   - `20260924000001_add_appointment_questionnaires.sql`
-   - `20260925000000_add_questionnaire_response_detail.sql`
-   - `20260925000001_clinician_checklists.sql`
-   - `20260926000000_text_questions.sql`
-   - `20260926000001_unflag_confident_unmatched_metrics.sql`
-   - `20260926000002_comprehensive_metric_dictionary.sql`
-   - `20260928000000_metric_source_location.sql`
-   - `20261028000000_community_storage.sql` to `20261028000014_maternity_lab_import.sql`
-   - `20261029000000_consult_sessions.sql` to `20261029000002_transcription.sql`
-   - `20261102000000_consult_audio_gap_recovery.sql` to `20261102000002_consult_drafts.sql`
-   - `20261103000000_pregnancy_checkin_ai.sql`
-   - `20261103100000_pregnancy_checkin_cadence.sql`
-   - `20261104000000_atomic_draft_review.sql`
-   - `20261104000000_patient_device_metrics.sql`
-   *(Tip: If using Supabase CLI, run `supabase db push`).*
-
-#### 2. Create Storage Buckets
-In the Supabase Dashboard under **Storage**, create these buckets (keep them **Private**):
-- `reports` — Uploaded physical lab PDF/JPEG reports.
-- `audio-chunks` — Consultation audio segments from doctor and patient devices.
-- `consult-audio` — Stitched consultation audio archives.
-
----
-
-### Step 4: Backend API Server (`server/`)
-
-1. Navigate to `server`:
+### Step 6: Create and verify your first doctor account
+1. Sign up as a clinician on `http://localhost:5173`.
+2. Because `DEMO_SELF_VERIFY=true` and `NODE_ENV=development`, click **Verify Account** on the verification-pending page.
+3. Or verify from the terminal inside `server/`:
    ```bash
    cd server
+   npm run verify-clinician -- your-email@example.com
    ```
-2. Install Node dependencies:
-   ```bash
-   npm install
-   ```
-3. Generate storage envelope encryption keys:
-   ```bash
-   npm run generate-keys
-   ```
-   *Copy the output public and private base64 strings into `server/.env` under `STORAGE_ENCRYPTION_RSA_PUBLIC_KEY` and `STORAGE_ENCRYPTION_RSA_PRIVATE_KEY`.*
-4. Run automated test suites to verify configuration:
-   ```bash
-   npm test
-   ```
-   *(430+ tests should pass).*
-5. Launch the backend API:
-   ```bash
-   npm run dev
-   ```
-   *The server starts on `http://localhost:4000`.*
+
+That's it—you have a working local setup!
 
 ---
 
-### Step 5: React Doctor Dashboard (`client/`)
+## Part 2: Full Supabase Setup Guide
 
-1. In a new terminal, navigate to `client`:
-   ```bash
-   cd client
-   ```
-2. Install Node dependencies:
-   ```bash
-   npm install
-   ```
-3. Run component test suite:
-   ```bash
-   npm test
-   ```
-4. Start the Vite development server:
-   ```bash
-   npm run dev
-   ```
-   *Open `http://localhost:5173` in your browser.*
+Every contributor uses **their own** Supabase project (there is no shared database and no private patient dataset to download).
 
----
+### 1. Create a Supabase project
+1. Go to [supabase.com](https://supabase.com), sign in, and click **New Project**.
+2. Pick a name, database password (save it somewhere safe!), and nearest region.
+3. Wait 1–2 minutes for provisioning.
+4. Go to **Project Settings → API** and copy:
+   - **Project URL** (`SUPABASE_URL` / `VITE_SUPABASE_URL`)
+   - **anon / public key** (`SUPABASE_ANON_KEY` / `VITE_SUPABASE_ANON_KEY`)
+   - **service_role key** (`SUPABASE_SERVICE_ROLE_KEY` — backend only!)
 
-### Step 6: Document OCR Microservice (`PaddleOCRFastAPI/`)
+### 2. Configure Auth Redirect URLs
+Go to **Authentication → URL Configuration** in your Supabase Dashboard:
+- **Site URL:** `http://localhost:5173`
+- **Redirect URLs:** add:
+  - `http://localhost:5173/*`
+  - `http://localhost:4000/*`
 
-You can run PaddleOCR either via **Docker** (recommended) or in a **local Python virtual environment**:
+### 3. Apply all 42 database migrations
 
-#### Option A: Docker (Fastest, zero host Python issues)
+You can do this either with the **Supabase CLI** (fastest) or manually in the **SQL Editor**.
+
+#### Option A: Supabase CLI (Recommended)
 ```bash
-docker compose -f PaddleOCRFastAPI/docker-compose.yml up -d
+# Run from the repository root (uses npx, no global install required)
+npx supabase login
+npx supabase link --project-ref YOUR_PROJECT_REF
+npx supabase db push
 ```
-*Listens on `http://127.0.0.1:8000`.*
+*(You can find `YOUR_PROJECT_REF` in your Supabase URL: `https://<YOUR_PROJECT_REF>.supabase.co`.)*
 
-#### Option B: Local Python Virtual Environment
-**On Linux:**
+#### Option B: Manual SQL Editor
+Open **SQL Editor → New Query** in the Supabase Dashboard, and run each file in `supabase/migrations/` **one by one, in this exact order**:
+
+<details>
+<summary>Click to expand all 42 migration files in order</summary>
+
+**Core Schema & Lab Report Dictionary (12 files)**
+1. `20260919000000_init_schema.sql`
+2. `20260921000000_add_clinician_details.sql`
+3. `20260921000001_update_clinician_verification.sql`
+4. `20260923000000_expand_metric_dictionary.sql` *(seeds reference metric dictionary)*
+5. `20260924000000_reports_sharing_and_profiles.sql` *(creates `lab-reports` & `prescriptions` buckets)*
+6. `20260924000001_add_appointment_questionnaires.sql`
+7. `20260925000000_add_questionnaire_response_detail.sql`
+8. `20260925000001_clinician_checklists.sql`
+9. `20260926000000_text_questions.sql`
+10. `20260926000001_unflag_confident_unmatched_metrics.sql`
+11. `20260926000002_comprehensive_metric_dictionary.sql` *(expands reference metric dictionary)*
+12. `20260928000000_metric_source_location.sql`
+
+**Community & Maternal Record (16 files)**
+13. `20261027000000_community_identity.sql`
+14. `20261028000000_community_storage.sql`
+15. `20261028000001_community_capabilities.sql`
+16. `20261028000002_maternal_record.sql`
+17. `20261028000003_community_read.sql`
+18. `20261028000004_community_submit.sql`
+19. `20261028000005_community_actions.sql`
+20. `20261028000006_community_care.sql`
+21. `20261028000007_community_jobs.sql`
+22. `20261028000008_community_reveal.sql`
+23. `20261028000009_community_launch_gate.sql`
+24. `20261028000010_community_management.sql`
+25. `20261028000011_community_configuration.sql`
+26. `20261028000012_community_username.sql`
+27. `20261028000013_community_username_lock.sql`
+28. `20261028000014_maternity_lab_import.sql`
+
+**Consultation Audio, Medication Checks, Check-Ins & Devices (14 files)**
+29. `20261029000000_consult_sessions.sql`
+30. `20261029000001_audio_chunks.sql`
+31. `20261029000002_transcription.sql`
+32. `20261030000000_medication_template_feedback.sql`
+33. `20261101000000_consult_audio_gaps.sql`
+34. `20261102000000_consult_audio_gap_recovery.sql`
+35. `20261102000001_consult_audio_orchestration.sql`
+36. `20261102000002_consult_drafts.sql`
+37. `20261102000005_require_template_approval.sql`
+38. `20261103000000_pregnancy_checkin_ai.sql`
+39. `20261103100000_pregnancy_checkin_cadence.sql`
+40. `20261104000000_atomic_draft_review.sql`
+41. `20261104100000_patient_device_metrics.sql`
+42. `20261105000000_oss_storage_and_rls_fixes.sql` *(creates private `consult-audio` bucket + enables RLS on `appointment_lab_reports`)*
+
+</details>
+
+> **Note:** The lab `metric_dictionary` reference table is created and populated automatically by migrations `20260923000000` and `20260926000002`.
+
+### 4. Verify your 3 private Storage buckets
+Go to **Storage** in the Supabase Dashboard. After running the migrations, you should see these 3 buckets—all marked **Private** (`public = false`):
+- `lab-reports` — encrypted lab report PDFs and images
+- `prescriptions` — encrypted prescription files
+- `consult-audio` — encrypted consultation audio chunks
+
+All files are encrypted on your Node server (AES-256-GCM + RSA-4096) and served only through short-lived HMAC-signed proxy URLs (`/api/storage/file`). **Do not make these buckets public.**
+
+### 5. Load optional synthetic seed data
+Run these in **Supabase SQL Editor** only if you want starter templates or demo fixtures (everything is synthetic):
+- **Recommended basic starter (`supabase/seed/seed.sql`):** adds 6 sample pre-visit questionnaire questions, 4 checklist rules, and 4 clinician quick-action templates.
+- **Medication/allergy demo (`supabase/seeds/medication_allergy_demo.sql`):** optional synthetic fictional medication entries (`DEMO ONLY`).
+- **Community demo (`supabase/seeds/community_demo.sql`):** optional synthetic test community settings and 3 tags.
+  - First sign up a test doctor account in the app.
+  - Copy that user's UUID from **Authentication → Users**.
+  - Replace `'00000000-0000-0000-0000-000000000000'` in `supabase/seeds/community_demo.sql` with that UUID before running it.
+
+*(If you also want to test the standalone UCI Maternal Health Risk / MTS-Dialog CSV format converter for Patient Similarity, run `cd server && node scripts/importPublicMaternalDataset.js`. It prints sample adapted records locally and does not write to Supabase.)*
+
+---
+
+## Part 3: Independent Module Guides (Install Only What You Need)
+
+Each guide below works on its own.
+
+### 3A. Lab Report OCR (PaddleOCR via Docker — Recommended)
+
+Health-On uses `PaddleOCRFastAPI/` (wrapping the pipeline in `ocr/`) to read lab reports:
+- **Digital PDFs** are read directly with `pdfplumber` / `PyMuPDF` (fast, no OCR needed).
+- **Scans & photos** automatically fall back to **PaddleOCR 3.7** using **`PP-OCRv6_small_det`** and **`PP-OCRv6_small_rec`**, plus **`PP-LCNet_x1_0_doc_ori`** for photo auto-rotation.
+
+#### Recommended: Docker Compose (same on Windows, Linux & macOS)
+1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Windows/macOS) or `docker.io docker-compose-v2` (Linux).
+2. From the **repository root**, run:
+   ```bash
+   docker compose -f PaddleOCRFastAPI/docker-compose.yml up -d --build
+   ```
+   *The first build takes a few minutes because it downloads and bakes the PP-OCRv6 models into the Docker image so future restarts are instant.*
+3. Wait until the health check reports `"ready"`:
+   ```bash
+   curl http://127.0.0.1:8000/health
+   # {"status":"ok","ocr_models":"ready"}
+   ```
+   *(You can also browse `http://127.0.0.1:8000/docs`.)*
+4. Make sure `server/.env` has:
+   ```env
+   OCR_SERVICE_URL=http://localhost:8000
+   OCR_TIMEOUT_MS=180000
+   ```
+5. To stop it:
+   ```bash
+   docker compose -f PaddleOCRFastAPI/docker-compose.yml down
+   ```
+
+> **Optional GPU / tuning settings** (environment variables in `PaddleOCRFastAPI/docker-compose.yml`):
+> - `OCR_DET_MODEL=PP-OCRv6_medium_det` / `OCR_REC_MODEL=PP-OCRv6_medium_rec` on GPU hosts
+> - `OCR_DEVICE=cpu` to force CPU
+> - `OCR_IMAGE_AUTOROTATE=true` (on by default for phone photos)
+
+#### Alternative: Local Python `.venv` (if you don't want Docker)
+On Linux (Ubuntu/Debian), install system libraries first:
+```bash
+sudo apt update && sudo apt install -y libgl1 libgomp1 libglib2.0-0
+```
+Then create a virtual environment inside `PaddleOCRFastAPI/`:
 ```bash
 cd PaddleOCRFastAPI
-python3 -m venv venv
-source venv/bin/activate
+python3 -m venv .venv
+source .venv/bin/activate        # Windows PowerShell: .venv\Scripts\Activate.ps1
+pip install --upgrade pip
 pip install -r requirements.txt
-uvicorn main:app --host 127.0.0.1 --port 8000 --reload
+python -m uvicorn main:app --host 127.0.0.1 --port 8000 --workers 1
 ```
-
-**On Windows:**
-```powershell
-cd PaddleOCRFastAPI
-python -m venv venv
-.\venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-python -m uvicorn main:app --host 127.0.0.1 --port 8000 --reload
-```
+*(Run only `--workers 1` because each worker loads its own copy of the OCR models into RAM.)*
 
 ---
 
-### Step 7: Whisper Speech-to-Text Microservice (`whisper-service/`)
+### 3B. Local Speech-to-Text (Faster-Whisper)
 
-Provides local, privacy-first transcription for the consultation audio pipeline.
+By default, `server/.env.example` sets **`STT_PROVIDER=local`**, which talks to `whisper-service/` on port `8001`. It works on both **CPU** (`int8`) and **NVIDIA CUDA GPU** (`float16`).
 
-**On Linux:**
+**On Linux / macOS:**
 ```bash
 cd whisper-service
 python3 -m venv venv
 source venv/bin/activate
+pip install --upgrade pip
 pip install -r requirements.txt
 bash run.sh
 ```
 
-**On Windows:**
+**On Windows (PowerShell):**
 ```powershell
 cd whisper-service
 python -m venv venv
 .\venv\Scripts\Activate.ps1
+pip install --upgrade pip
 pip install -r requirements.txt
 python -m uvicorn main:app --host 127.0.0.1 --port 8001
 ```
 
-Verify service status:
+Verify it works:
 ```bash
-curl http://localhost:8001/health
+curl http://127.0.0.1:8001/health
 ```
+*(The first transcription downloads the Whisper `base` model automatically. Set `WHISPER_MODEL=small` or `large-v3-turbo` if you have a strong GPU.)*
+
+> **No microphone / GPU / Python?** Change `STT_PROVIDER=fake` in `server/.env` to test the consultation workflow with synthetic transcripts, or switch to **Sarvam** cloud STT (see Section 3C below).
 
 ---
 
-### Step 8: Redis Audio Cache (Optional)
+### 3C. Local AI Models (Ollama) — and How to Switch to Cloud (Gemini / Sarvam)
 
-The Redis cache provides fast local caching for audio chunks before they are finalized and stitched.
+All AI features that support local models default to **Ollama** (running privately on your own computer).
+
+#### Set up Ollama locally
+1. Install Ollama from [ollama.com/download](https://ollama.com/download).
+2. Download the default models (one-time download):
+   ```bash
+   ollama pull qwen3:8b      # Used for notes drafting, patient similarity, and community screening
+   ollama pull gemma4:e4b    # Used for the in-app assistant (optional)
+   ```
+3. Check Ollama is running:
+   ```bash
+   ollama list
+   ```
+   *(Ollama runs locally on `http://127.0.0.1:11434`.)*
+
+#### How to switch to cloud models (Gemini or Sarvam)
+
+If you prefer not to run models locally (for example, low RAM or no GPU), edit `server/.env`. **All Gemini features use the same consistent default model: `gemini-flash-lite-latest`.**
+
+> **Privacy reminder:** Only send **synthetic data** to cloud AI providers unless you have an appropriate data agreement in place.
+
+| Feature | Default (Local) | Switch to Cloud in `server/.env` | Test/Offline Mode |
+|---|---|---|---|
+| **Consultation Speech-to-Text** | `STT_PROVIDER=local` | `STT_PROVIDER=sarvam`<br>`SARVAM_API_KEY=<your-key>` | `STT_PROVIDER=fake` |
+| **Clinical Notes Drafting** | `DRAFT_MODEL_PROVIDER=local`<br>`LOCAL_LLM_MODEL=qwen3:8b` | `DRAFT_MODEL_PROVIDER=gemini`<br>`GEMINI_API_KEY=<your-key>`<br>`GEMINI_DRAFT_MODEL=gemini-flash-lite-latest` | `DRAFT_MODEL_PROVIDER=fake` |
+| **Patient Similarity** | `PATIENT_SIMILARITY_PROVIDER=local`<br>`LOCAL_LLM_MODEL=qwen3:8b` | `PATIENT_SIMILARITY_PROVIDER=gemini`<br>`GEMINI_API_KEY=<your-key>`<br>`PATIENT_SIMILARITY_GEMINI_MODEL=gemini-flash-lite-latest` | `PATIENT_SIMILARITY_PROVIDER=fake` |
+| **In-App Assistant** | `LLM_PROVIDER=ollama`<br>`LLM_MODEL=gemma4:e4b` | `LLM_PROVIDER=gemini`<br>`GEMINI_API_KEY=<your-key>`<br>`LLM_MODEL=gemini-flash-lite-latest` | `LLM_PROVIDER=fake` |
+| **Community Moderation** | `COMMUNITY_LLM_PROVIDER=ollama`<br>`COMMUNITY_MODEL=qwen3:8b` | `COMMUNITY_LLM_PROVIDER=gemini`<br>`GEMINI_API_KEY=<your-key>`<br>`COMMUNITY_GEMINI_MODEL=gemini-flash-lite-latest` | `COMMUNITY_LLM_BYPASS=true` *(dev only)* |
+| **Prenatal Check-in AI Brief** | **No Ollama support yet** *(uses rule-based fallback automatically)* | `GEMINI_API_KEY=<your-key>`<br>`GEMINI_MODEL=gemini-flash-lite-latest` | Leave `GEMINI_API_KEY` empty |
+
+> [!NOTE]
+> The **Prenatal Check-in AI Brief** (`server/src/services/checkinAi.service.js`) does **not** currently support Ollama/local LLMs. If `GEMINI_API_KEY` is blank or unreachable, it cleanly falls back to a deterministic rule-based summary.
+
+---
+
+### 3D. Anonymous Community (Single-Node Mode)
+
+The Community subsystem uses a **single-Node.js architecture**. You do **not** need 4 separate terminals or separate services.
+
+When configured in `server/.env`, `server/src/app.js` automatically starts:
+- the internal Identity loopback listener (`127.0.0.1:4101`),
+- the internal Safety/moderation loopback listener (`127.0.0.1:4102`), and
+- the background queue sweeper
+
+all inside the same Node.js process (`COMMUNITY_AUTO_START_SERVICES=true`). If you leave the community DB URLs blank, the main API simply skips Community and starts normally.
+
+#### To enable Community on your own Supabase project:
+1. **Install `psql` CLI** (required because `server/src/community/database.js` calls `psql` safely with hex-encoded stdin):
+   - Ubuntu/Debian: `sudo apt update && sudo apt install -y postgresql-client`
+   - macOS: `brew install libpq && brew link --force libpq`
+   - Windows: `winget install PostgreSQL.PostgreSQL` (make sure `psql` is on your `PATH`)
+2. **Create the 4 least-privilege Postgres login roles:**
+   - Open `supabase/community_roles_setup.sql`.
+   - Replace every `<REPLACE_WITH_STRONG_PASSWORD_*>` with a unique strong password.
+   - Run it once in your **Supabase SQL Editor**.
+   - *(It also sets `log_statement = 'none'` and `log_min_error_statement = 'panic'`, which the app checks before every query.)*
+3. **Add these settings to `server/.env`:**
+   ```env
+   COMMUNITY_AUTO_START_SERVICES=true
+   COMMUNITY_IDENTITY_SERVICE_KEY=<random-string-at-least-32-chars>
+   COMMUNITY_SAFETY_SERVICE_KEY=<different-random-string-at-least-32-chars>
+   COMMUNITY_DATABASE_URL=postgresql://medbrief_api_login:<password>@db.<YOUR_PROJECT_REF>.supabase.co:5432/postgres?sslmode=verify-full
+   COMMUNITY_IDENTITY_DATABASE_URL=postgresql://medbrief_identity_login:<password>@db.<YOUR_PROJECT_REF>.supabase.co:5432/postgres?sslmode=verify-full
+   COMMUNITY_WORKER_DATABASE_URL=postgresql://medbrief_safety_login:<password>@db.<YOUR_PROJECT_REF>.supabase.co:5432/postgres?sslmode=verify-full
+
+   # Local dev default (synthetic data only; skips LLM moderation while keeping
+   # regex contact removal + keyword safety rules active)
+   COMMUNITY_LLM_BYPASS=true
+   ```
+   *(Leave `COMMUNITY_RULES_FILE` blank to automatically use the bundled `server/src/config/community-rules.json`.)*
+4. **Seed synthetic community tags/settings** using `supabase/seeds/community_demo.sql` (replace the placeholder UUID first—see Part 2, Step 5).
+5. **Start the server:** `./start-all.sh` (or `.\start-all.ps1` / `start-all.bat`) automatically sets `NODE_ENV=development` and `COMMUNITY_LLM_BYPASS=true`.
+   - To test full local Ollama moderation instead: `./start-all.sh --ollama` (or `.\start-all.ps1 -Ollama`).
+   - To test Gemini moderation instead: `./start-all.sh --gemini` (or `.\start-all.ps1 -Gemini`).
+
+> **Production reminder:** `COMMUNITY_LLM_BYPASS=true` is **refused** outside `NODE_ENV=development` / `test`. In production, set `COMMUNITY_LLM_BYPASS=false` and configure either Ollama or Gemini.
+
+---
+
+### 3E. In-App Assistant (Doctor Helper Button)
+
+The assistant is turned **off** by default. To turn it on with local Ollama (`ollama pull gemma4:e4b`):
+
+1. Add to **`server/.env`**:
+   ```env
+   ASSISTANT_ENABLED=true
+   ASSISTANT_AGENT_LOOP=true
+   ASSISTANT_ACTIONS_ENABLED=true   # lets it click Save/Send after you press Confirm
+   LLM_PROVIDER=ollama
+   LLM_MODEL=gemma4:e4b
+   ```
+2. Add to **`client/.env`**:
+   ```env
+   VITE_ASSISTANT_ENABLED=true
+   ```
+3. Restart both `server` and `client`, then sign in as a verified doctor.
+
+More details: [docs/assistant/SETUP.md](./docs/assistant/SETUP.md).
+
+---
+
+### 3F. Redis Audio Cache
+
+Redis is completely optional. Supabase Storage is always the durable source of truth; Redis only speeds up temporary audio chunk lookups.
 
 ```bash
 docker compose -f server/docker-compose.redis.yml up -d
 ```
-*Listens on `127.0.0.1:6379`.*
+Then set `CONSULT_AUDIO_CACHE_ENABLED=true` in `server/.env`. (Or run `./start-all.sh --with-redis`.)
 
 ---
 
-### Step 9: Mobile Patient App (`mobile/`)
+### 3G. Android Patient App (Flutter)
 
-1. Navigate to `mobile`:
+The patient mobile app is optional.
+
+1. Install the [Flutter SDK](https://docs.flutter.dev/get-started/install) (Dart SDK `>= 3.10.0 < 4.0.0`) and Android platform tools (`adb`).
+2. Copy the config template inside `mobile/`:
    ```bash
    cd mobile
-   ```
-2. Fetch Flutter packages:
-   ```bash
+   cp config.example.json config.json    # Windows CMD: copy config.example.json config.json
    flutter pub get
    ```
-3. Run the automated check-in and cadence widget tests:
-   ```bash
-   flutter test
-   ```
-
-#### Connecting a Real Android Phone via USB:
-1. Enable **Developer Options** and turn ON **USB Debugging** on your phone.
-2. Connect the phone via USB cable.
-3. Verify ADB detects the phone:
+3. Edit `mobile/config.json` with **your own** Supabase URL and public/anon key (never the service-role key!):
+   - **Real Android phone over USB (`adb reverse`):** `"API_BASE_URL": "http://127.0.0.1:4000"`
+   - **Android Emulator:** `"API_BASE_URL": "http://10.0.2.2:4000"`
+4. Run on a USB-connected phone (with **USB Debugging** ON and Wi-Fi/mobile data ON for Supabase):
    ```bash
    adb devices
-   ```
-4. **CRITICAL STEP**: Forward port 4000 over USB to the phone:
-   ```bash
    adb reverse tcp:4000 tcp:4000
-   ```
-5. Run the app:
-   ```bash
    flutter run --dart-define-from-file=config.json
    ```
+   *(Re-run `adb reverse tcp:4000 tcp:4000` anytime you unplug and reconnect the USB cable.)*
 
-#### Running on Android Emulator:
-If using the emulator, edit `mobile/config.json` and set:
-`"API_BASE_URL": "http://10.0.2.2:4000"` (Android emulator's alias for the host machine's loopback).
+> **Firebase push notifications are optional and NOT included.** This repository intentionally omits `google-services.json`. The Android app builds and runs cleanly without it—push notifications simply stay disabled unless you add your own Firebase project's `google-services.json` (which is git-ignored) and set `COMMUNITY_FCM_CREDENTIALS_FILE` on the server.
 
----
-
-### Step 10: Community Peer Support Subsystem (Optional)
-
-The community subsystem can run either **in-process** within the main Express API or as isolated standalone processes.
-
-To run standalone:
-- **Identity Service** (Port 4101):
-  ```bash
-  cd server && node --env-file="path/to/identity.env" src/community/identity-service.js
-  ```
-- **Safety Service** (Port 4102):
-  ```bash
-  cd server && NODE_ENV=development COMMUNITY_LLM_BYPASS=true node --env-file="path/to/saftey.env" src/community/safety-service.js
-  ```
-- **Jobs Worker**:
-  ```bash
-  cd server && node --env-file="path/to/jobs.env" src/community/worker.js
-  ```
+For Windows-specific phone commands, see [mobile/RUN_DEVICE_WINDOWS.md](./mobile/RUN_DEVICE_WINDOWS.md).
 
 ---
 
-## 4. Running the Full Stack
+## Part 4: Verify Everything & Run Tests
 
-### Multi-Service Launcher Scripts
-
-Instead of opening 5+ individual terminals, use the included orchestrators:
-
-#### On Linux / macOS:
+### Check running services
 ```bash
-./start-all.sh
-```
-*Subcommands available:*
-- `./start-all.sh --core-only` (Runs API 4000, Web Client 5173, and Whisper 8001)
-- `./start-all.sh --with-ocr` (Also spins up PaddleOCR)
-- `./start-all.sh --with-redis` (Also spins up Redis cache)
-- `./start-all.sh --status` (Checks all ports and prints health table)
-- `./start-all.sh --stop` (Terminates all running background services)
+# Linux / macOS
+./start-all.sh --status
 
-#### On Windows:
-```cmd
-start-all.bat
-```
-*(Or `.\start-all.ps1` in PowerShell)*
-
----
-
-### Service Port & Health Check Matrix
-
-| Service | Port | Health Check / Local URL | Purpose |
-|---|---|---|---|
-| **Public Node API** | `4000` | `http://localhost:4000/health` | Core REST API, WebSockets, AI brief synthesis |
-| **React Doctor Dashboard** | `5173` | `http://localhost:5173` | Clinician portal & consultation review modal |
-| **PaddleOCR Service** | `8000` | `http://localhost:8000/docs` | Lab report extraction & metric digitizer |
-| **Faster-Whisper STT** | `8001` | `http://localhost:8001/health` | Privacy-first local consultation transcription |
-| **Community Identity** | `4101` | `http://127.0.0.1:4101/health` | Zero-knowledge identity isolation |
-| **Community Safety** | `4102` | `http://127.0.0.1:4102/health` | Content safety & PII redaction |
-| **Redis Audio Cache** | `6379` | `redis-cli ping` $\rightarrow$ `PONG` | High-speed temporary audio chunk buffer |
-
----
-
-## 5. Operating System Gotchas & Troubleshooting
-
-### Windows-Specific Troubleshooting
-
-#### 1. PowerShell Script Execution Disabled
-**Symptom:** `File .\setup.ps1 cannot be loaded because running scripts is disabled on this system.`  
-**Fix:** Run this once in PowerShell:
-```powershell
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+# Windows PowerShell
+.\start-all.ps1 -Status
 ```
 
-#### 2. Line Endings (CRLF vs LF)
-**Symptom:** Shell scripts (`run.sh`, `start-all.sh`) fail with `\r: command not found`.  
-**Fix:** Configure Git to checkout with proper line endings:
-```powershell
-git config --global core.autocrlf input
-```
+### Run automated test suites
+All tests use **synthetic mock data**—no real patient records are needed.
 
-#### 3. Phone Loses Connection to Backend
-**Symptom:** Flutter app on physical phone shows `Check your internet connection and try again`.  
-**Fix:**
-1. Check that phone is on the same network or connected via USB.
-2. Re-run ADB port reverse (it resets whenever the cable is unplugged):
-   ```powershell
-   adb reverse tcp:4000 tcp:4000
-   ```
-3. Verify that `mobile/config.json` has `"API_BASE_URL": "http://127.0.0.1:4000"`.
+```bash
+# Backend API (91 test suites, Jest)
+cd server && npm test
 
-#### 4. Port Conflicts (e.g. Port 4000 or 5173 already in use)
-**Symptom:** `Error: listen EADDRINUSE: address already in use :::4000`  
-**Fix:** Identify and stop the zombie process:
-```powershell
-netstat -ano | findstr :4000
-taskkill /F /PID <PID_NUMBER>
+# Doctor web app (Vitest)
+cd client && npm test
+
+# OCR routing & parsing unit tests (works without PaddleOCR installed)
+cd ocr && python3 -m unittest discover -s tests
+
+# Mobile app (requires Flutter SDK)
+cd mobile && flutter test
 ```
 
 ---
 
-### Linux-Specific Troubleshooting
+## Part 5: Common Problems & Simple Fixes
 
-#### 1. NVM Node Version Not Recognized in Scripts
-**Symptom:** `node: --env-file is not allowed in NODE_OPTIONS` or older system node is executed.  
-**Fix:** Ensure NVM is loaded in your shell profile (`~/.bashrc`):
-```bash
-export NVM_DIR="$HOME/.nvm"
-[ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
-nvm use 24
-```
-
-#### 2. Missing OpenCV / OpenGL Libraries for PaddleOCR
-**Symptom:** `ImportError: libGL.so.1: cannot open shared object file: No such file or directory`  
-**Fix:** Install Linux graphics and OpenMP shared libraries:
-```bash
-sudo apt update && sudo apt install -y libgl1-mesa-glx libgomp1 libglib2.0-0
-```
-
-#### 3. Missing `psql` for Community Database Commands
-**Symptom:** `psql: command not found`  
-**Fix:**
-```bash
-sudo apt install -y postgresql-client
-```
-
----
-
-### Authentication & Supabase Troubleshooting
-
-#### 1. Clinician Verification in Local Development
-By default, new clinician registrations require administrator verification.
-In local development, set:
-```env
-DEMO_SELF_VERIFY=true
-NODE_ENV=development
-```
-This enables a **Verify Account** button on the `verification-pending` page.
-Alternatively, verify via CLI:
-```bash
-cd server
-npm run verify-clinician -- your-email@example.com
-```
-
-#### 2. Supabase Magic Link Auth Redirect
-If magic links for patient invites fail to redirect to localhost:
-1. Open Supabase Dashboard $\rightarrow$ **Authentication** $\rightarrow$ **URL Configuration**.
-2. Add `http://localhost:5173/*` and `http://localhost:4000/*` to **Redirect URLs**.
-3. Set **Site URL** to `http://localhost:5173`.
+| Problem | Why it happens | Simple fix |
+|---|---|---|
+| **Windows: `setup.ps1 cannot be loaded because running scripts is disabled`** | PowerShell blocks local scripts by default. | Run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` first. |
+| **Windows: `\r: command not found` in `.sh` files** | Git checked out Windows line endings (`CRLF`). | Run `git config --global core.autocrlf input` and re-checkout the script. |
+| **Server warns about missing Supabase or encryption keys** | `server/.env` has placeholder values or wasn't generated. | Fill `SUPABASE_*` keys, then run `cd server && npm run generate-keys`. |
+| **Doctor stuck on "verification pending" page** | New clinicians require verification by default. | Set `NODE_ENV=development` and `DEMO_SELF_VERIFY=true`, OR run `cd server && npm run verify-clinician -- <email>`. |
+| **OCR health returns `"ocr_models": "pending"`** | PaddleOCR is still loading/downloading models on startup. | Wait 30–60 seconds and check `http://127.0.0.1:8000/health` again. |
+| **OCR Docker container won't start** | Docker Desktop isn't running, or port `8000` is busy. | Start Docker Desktop, or check what is using port `8000`. |
+| **Linux OCR `.venv` fails with `libGL.so.1` missing** | Missing OpenCV/OpenGL system libraries. | Run `sudo apt install -y libgl1 libgomp1 libglib2.0-0` (or use Docker instead). |
+| **Whisper not transcribing** | `whisper-service` isn't running on port `8001`. | Start it (Section 3B) or temporarily set `STT_PROVIDER=fake` in `server/.env`. |
+| **Community skipped at startup** | Missing `COMMUNITY_*_DATABASE_URL`, service keys, or `psql`. | Normal if you don't need Community! Otherwise check Section 3D. |
+| **Phone app says "Check your internet connection"** | USB `adb reverse` reset, or phone has no internet for Supabase. | Re-run `adb reverse tcp:4000 tcp:4000` and confirm Wi-Fi/mobile data is ON. |
+| **Port `4000` or `5173` already in use** | An older process is still running. | Run `./start-all.sh --stop` (Linux/macOS) or `.\start-all.ps1 -Stop` (Windows). |
+| **Check-in brief ignores Ollama** | `checkinAi.service.js` does not support Ollama yet. | Expected—it uses the rule-based fallback unless `GEMINI_API_KEY` is set. |

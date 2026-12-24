@@ -49,7 +49,7 @@ After a normal post/reply submission, wait for your configured publication delay
 run the worker from `server/` (or let your existing scheduler run it):
 
 ```bash
-node --env-file=/home/jayant/medbrief-private/jobs.env src/community/worker.js
+node --env-file="$MEDBRIEF_PRIVATE_DIR/jobs.env" src/community/worker.js
 ```
 
 The worker runs once per invocation. Running it before the due time does not publish

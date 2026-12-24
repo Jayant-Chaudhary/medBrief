@@ -25,3 +25,6 @@ public = false
 
 [storage.buckets.prescriptions]
 public = false
+
+[storage.buckets.consult-audio]
+public = false

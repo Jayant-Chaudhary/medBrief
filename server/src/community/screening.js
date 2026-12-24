@@ -68,17 +68,16 @@ function localScreening(env = process.env) {
       return result;
     };
   }
-  const provider = env.COMMUNITY_LLM_PROVIDER || ((env.GEMINI_API_KEY || env.LLM_API_KEY) && env.COMMUNITY_LLM_PROVIDER !== 'ollama' ? 'gemini' : 'ollama');
+  const provider = env.COMMUNITY_LLM_PROVIDER || 'ollama';
 
   if (provider === 'gemini') {
     const apiKey = env.GEMINI_API_KEY || env.LLM_API_KEY;
     if (!apiKey) throw new Error('GEMINI_API_KEY is not configured');
-    const primaryModel = env.COMMUNITY_GEMINI_MODEL || 'gemini-3.5-flash-lite';
+    const primaryModel = env.COMMUNITY_GEMINI_MODEL || 'gemini-flash-lite-latest';
     const candidateModels = [
       primaryModel,
-      'gemini-3.5-flash-lite',
       'gemini-flash-lite-latest',
-      'gemini-3.5-flash',
+      'gemini-3.1-flash-lite',
     ].filter((m, idx, arr) => arr.indexOf(m) === idx);
     const timeoutMs = Number(env.COMMUNITY_LLM_TIMEOUT_MS || 30000);
     const version = env.COMMUNITY_MODEL_VERSION || `gemini-${primaryModel}`;
