@@ -1,0 +1,93 @@
+name: Auto-label Contributor PRs
+
+on:
+  pull_request_target:
+    types: [opened, edited, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const title = String(pr.title || '');
+            const body = String(pr.body || '').replace(/<!--[\s\S]*?-->/g, '');
+
+            const candidates = new Set();
+            const addToken = (raw) => {
+              const cleaned = String(raw || '').replace(/^[`'"]+|[`'"]+$/g, '').trim();
+              if (cleaned) candidates.add(cleaned.toLowerCase());
+            };
+
+            const titlePrefixMatch = title.trim().match(/^((?:\[[^\]]+\]\s*)+)/);
+            if (titlePrefixMatch) {
+              for (const match of titlePrefixMatch[1].matchAll(/\[([^\]]+)\]/g)) {
+                addToken(match[1]);
+              }
+            }
+
+            for (const line of body.split(/\r?\n/)) {
+              const boxMatch = line.match(/^[\t ]*-\s*\[[xX]\]\s*(.+)$/);
+              if (boxMatch) {
+                const rest = boxMatch[1].trim();
+                const codeMatch = rest.match(/^`([^`]+)`/);
+                if (codeMatch) {
+                  addToken(codeMatch[1]);
+                } else {
+                  addToken(rest);
+                  addToken(rest.split(/\s+[—–-]\s+|\s*[:(]/)[0]);
+                }
+              }
+              const directiveMatch = line.match(/^[\t ]*(?:labels?|type|category)\s*:\s*(.+)$/i);
+              if (directiveMatch) {
+                for (const part of directiveMatch[1].split(',')) {
+                  addToken(part);
+                }
+              }
+            }
+
+            if (candidates.size === 0) {
+              core.info('No PR labels requested; skipping.');
+              return;
+            }
+
+            const repoLabels = await github.paginate(github.rest.issues.listLabelsForRepo, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              per_page: 100,
+            });
+            const allowedByLower = new Map();
+            for (const label of repoLabels) {
+              if (label && label.name) {
+                allowedByLower.set(String(label.name).trim().toLowerCase(), label.name);
+              }
+            }
+
+            const existingOnPr = new Set(
+              (Array.isArray(pr.labels) ? pr.labels : []).map((l) => String(l.name || '').trim().toLowerCase()),
+            );
+            const toApply = [];
+            for (const candidate of candidates) {
+              const canonical = allowedByLower.get(candidate);
+              if (canonical && !existingOnPr.has(canonical.toLowerCase()) && !toApply.includes(canonical)) {
+                toApply.push(canonical);
+              }
+            }
+
+            if (toApply.length === 0) {
+              core.info('No matching repository labels to add.');
+              return;
+            }
+
+            await github.rest.issues.addLabels({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: pr.number,
+              labels: toApply,
+            });
