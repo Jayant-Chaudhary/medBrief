@@ -12,7 +12,7 @@ import { runPlan } from './planRunner';
 import { readPage } from './pageReader';
 import { executeAction } from './pageActions';
 import { readRecord, rememberRecord, recordPath, hashWrittenValue } from './recordContext';
-import { pruneMemory, memoryEntryForReply, appendMemory } from './memoryState';
+import { pruneMemory, memoryEntryForReply, appendMemory, saveSessionTrack, loadSessionTrack, clearSessionTrack } from './memoryState';
 import { capturePage, observeAction } from './actionEvidence';
 import ConfirmCard from './ConfirmCard.jsx';
 import AssistantMark from './AssistantMark.jsx';
@@ -72,6 +72,7 @@ export default function AssistantDock({ enabled = ENABLED }) {
   const [text, setText] = useState('');
   const [steps, setSteps] = useState([]);
   const [memory, setMemory] = useState([]);
+  const [workflowTrack, setWorkflowTrack] = useState(() => loadSessionTrack());
   const [busy, setBusy] = useState(false);
   const [dockPos, setDockPos] = useState(() => {
     try {
@@ -118,6 +119,8 @@ export default function AssistantDock({ enabled = ENABLED }) {
       controls.current.forEach(control => control.stop());
       memoryContexts.current.clear();
       setMemory([]);
+      setWorkflowTrack(null);
+      clearSessionTrack();
       setSteps([]);
     }
   }, [user]);
@@ -383,7 +386,16 @@ export default function AssistantDock({ enabled = ENABLED }) {
         update(entryId, { progress: index + 1, results: [...results] });
       },
       stopped: () => stopped.current.has(requestId) || control.stopped(),
-    }, { stepDelayMs: STEP_DELAY_MS });
+    }, {
+      stepDelayMs: STEP_DELAY_MS,
+      onTrackUpdate: (nextTrack) => {
+        setWorkflowTrack(nextTrack);
+        saveSessionTrack(nextTrack);
+      },
+    });
+    if (outcome === 'done') {
+      clearSessionTrack();
+    }
     update(entryId, { running: false, waiting: true, confirm: null, outcome });
     return { outcome, actionResults };
   }
@@ -667,6 +679,36 @@ export default function AssistantDock({ enabled = ENABLED }) {
               </button>
             </div>
           </header>
+
+          {workflowTrack?.stepStatuses?.length > 0 && (
+            <div className="border-b border-line bg-canvas/70 px-4 py-2 text-xs" aria-label="Workflow progress">
+              <div className="flex items-center justify-between font-semibold text-ink mb-1">
+                <span>
+                  Step {Math.min(workflowTrack.currentStepIndex + 1, workflowTrack.stepStatuses.length)} of {workflowTrack.stepStatuses.length}
+                </span>
+                {workflowTrack.lastConfirmedRoute && (
+                  <span className="text-ink-soft truncate max-w-[160px]">{workflowTrack.lastConfirmedRoute}</span>
+                )}
+              </div>
+              <div className="flex items-center gap-1">
+                {workflowTrack.stepStatuses.map((s, idx) => (
+                  <span
+                    key={`${s.stepId}-${idx}`}
+                    title={`${s.stepId}: ${s.status}`}
+                    className={`h-1.5 flex-1 rounded-full ${
+                      s.status === 'done'
+                        ? 'bg-primary'
+                        : s.status === 'failed'
+                          ? 'bg-rose-500'
+                          : s.status === 'in_progress'
+                            ? 'bg-amber-500 animate-pulse'
+                            : 'bg-ink-soft/20'
+                    }`}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
 
           <ol ref={listRef} className="flex-1 space-y-3 overflow-y-auto px-4 py-3" aria-live="polite">
             {steps.length === 0 && (
