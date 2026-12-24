@@ -16,6 +16,7 @@ const EDITABLE = [
   'fullName',
   'phone',
   'dateOfBirth',
+  'dueDate',
   'bloodType',
   'address',
   'emergencyContactName',
@@ -121,6 +122,10 @@ export default function ProfilePage() {
           <Card className="p-6">
             <h3 className="font-bold text-lg text-ink mb-4">Health</h3>
             <div className="space-y-4">
+              <TextField label="Expected due date" value={form.dueDate} onChange={set('dueDate')} type="date" />
+              <p className="text-xs text-ink-soft -mt-2">
+                Used for your weekly pregnancy milestone card. You can update it anytime.
+              </p>
               <TextField label="Blood type" value={form.bloodType} onChange={set('bloodType')} />
             </div>
           </Card>
