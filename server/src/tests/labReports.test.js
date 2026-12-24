@@ -236,6 +236,7 @@ describe('Lab Reports API', () => {
           return {
             select: jest.fn().mockReturnThis(),
             eq: jest.fn().mockReturnThis(),
+            or: jest.fn().mockReturnThis(),
             order: jest.fn().mockResolvedValue({ data: mockTrend, error: null }),
           };
         }
