@@ -1,5 +1,5 @@
 import { NavLink, useNavigate } from 'react-router-dom';
-import { Home, FileText, ClipboardList, User } from 'lucide-react';
+import { Home, FileText, ClipboardList, User, HeartHandshake, MessageCircle, Mic } from 'lucide-react';
 import { cn } from '../../utils/cn';
 import { usePatientContext } from '../../context/PatientContext';
 import { useAuth } from '../../hooks/useAuth';
@@ -20,6 +20,9 @@ export default function TopNavbar() {
 
   const navItems = [
     { to: "/", icon: Home, label: "Dashboard", badge: showBadge },
+    { to: "/checkin", icon: HeartHandshake, label: "Check-Ins" },
+    { to: "/community", icon: MessageCircle, label: "Community" },
+    { to: "/consult-audio", icon: Mic, label: "Visit Audio" },
     { to: "/reports", icon: FileText, label: "Lab Reports" },
     { 
       to: "/summary", 

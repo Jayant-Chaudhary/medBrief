@@ -53,4 +53,49 @@ export const checkinService = {
     });
   },
 
+  // ── 3-Tier Prenatal Check-In Cadence ──────────────────────────────────────
+
+  async getStatus() {
+    return request('/api/checkin/status');
+  },
+
+  async getHistory() {
+    return (await request('/api/checkin/history')) ?? [];
+  },
+
+  async submitSession({ appointmentId = null, sessionType, gestationalWeek = null, answers }) {
+    return request('/api/checkin/sessions', {
+      method: 'POST',
+      body: {
+        ...(appointmentId ? { appointmentId } : {}),
+        sessionType,
+        ...(gestationalWeek != null ? { gestationalWeek } : {}),
+        answers,
+      },
+    });
+  },
+
+  async submitQuickPulse({ comfortRating, discomforts = [], notes = '', gestationalWeek = null }) {
+    return request('/api/checkin/quick-pulse', {
+      method: 'POST',
+      body: {
+        comfortRating,
+        discomforts,
+        ...(notes?.trim() ? { notes: notes.trim() } : {}),
+        ...(gestationalWeek != null ? { gestationalWeek } : {}),
+      },
+    });
+  },
+
+  async submitAdHocConcern({ category = 'concern', description, severity = 'mild', gestationalWeek = null }) {
+    return request('/api/checkin/ad-hoc', {
+      method: 'POST',
+      body: {
+        category,
+        description: description.trim(),
+        severity,
+        ...(gestationalWeek != null ? { gestationalWeek } : {}),
+      },
+    });
+  },
 };
