@@ -400,33 +400,49 @@ When configured in `server/.env`, `server/src/app.js` automatically starts:
 all inside the same Node.js process (`COMMUNITY_AUTO_START_SERVICES=true`). If you leave the community DB URLs blank, the main API simply skips Community and starts normally.
 
 #### To enable Community on your own Supabase project:
-1. **Install `psql` CLI** (required because `server/src/community/database.js` calls `psql` safely with hex-encoded stdin):
-   - Ubuntu/Debian: `sudo apt update && sudo apt install -y postgresql-client`
-   - macOS: `brew install libpq && brew link --force libpq`
-   - Windows: `winget install PostgreSQL.PostgreSQL` (make sure `psql` is on your `PATH`)
-2. **Create the 4 least-privilege Postgres login roles:**
+1. **Create the 4 least-privilege Postgres login roles:**
    - Open `supabase/community_roles_setup.sql`.
    - Replace every `<REPLACE_WITH_STRONG_PASSWORD_*>` with a unique strong password.
    - Run it once in your **Supabase SQL Editor**.
-   - *(It also sets `log_statement = 'none'` and `log_min_error_statement = 'panic'`, which the app checks before every query.)*
-3. **Add these settings to `server/.env`:**
+   - *(It also sets `log_statement = 'none'` and `log_min_error_statement = 'panic'`, which `server/src/community/database.js` checks before every query.)*
+   - *(The Node backend connects directly via bounded per-role `pg` connection pools — the `psql` CLI is **not** required at runtime.)*
+2. **Add these settings to `server/.env`:**
    ```env
    COMMUNITY_AUTO_START_SERVICES=true
    COMMUNITY_IDENTITY_SERVICE_KEY=<random-string-at-least-32-chars>
    COMMUNITY_SAFETY_SERVICE_KEY=<different-random-string-at-least-32-chars>
    COMMUNITY_DATABASE_URL=postgresql://medbrief_api_login:<password>@db.<YOUR_PROJECT_REF>.supabase.co:5432/postgres?sslmode=verify-full
    COMMUNITY_IDENTITY_DATABASE_URL=postgresql://medbrief_identity_login:<password>@db.<YOUR_PROJECT_REF>.supabase.co:5432/postgres?sslmode=verify-full
-   COMMUNITY_WORKER_DATABASE_URL=postgresql://medbrief_safety_login:<password>@db.<YOUR_PROJECT_REF>.supabase.co:5432/postgres?sslmode=verify-full
+   COMMUNITY_SAFETY_DATABASE_URL=postgresql://medbrief_safety_login:<password>@db.<YOUR_PROJECT_REF>.supabase.co:5432/postgres?sslmode=verify-full
+   COMMUNITY_JOBS_DATABASE_URL=postgresql://medbrief_jobs_login:<password>@db.<YOUR_PROJECT_REF>.supabase.co:5432/postgres?sslmode=verify-full
+   # Optional legacy fallback when safety + jobs share one login:
+   # COMMUNITY_WORKER_DATABASE_URL=postgresql://medbrief_safety_login:<password>@db.<YOUR_PROJECT_REF>.supabase.co:5432/postgres?sslmode=verify-full
+
+   # Optional bounded pool limits & timeouts (per capability role pool)
+   COMMUNITY_DB_POOL_MAX=5
+   COMMUNITY_DB_POOL_IDLE_TIMEOUT_MS=30000
+   COMMUNITY_DB_CONNECT_TIMEOUT_MS=5000
+   COMMUNITY_DB_STATEMENT_TIMEOUT_MS=15000
+   COMMUNITY_DB_QUERY_TIMEOUT_MS=20000
+   COMMUNITY_DB_MAX_LIFETIME_SEC=300
+   COMMUNITY_DB_MAX_RESPONSE_BYTES=2000000
 
    # Local dev default (synthetic data only; skips LLM moderation while keeping
    # regex contact removal + keyword safety rules active)
    COMMUNITY_LLM_BYPASS=true
    ```
    *(Leave `COMMUNITY_RULES_FILE` blank to automatically use the bundled `server/src/config/community-rules.json`.)*
-4. **Seed synthetic community tags/settings** using `supabase/seeds/community_demo.sql` (replace the placeholder UUID first—see Part 2, Step 5).
-5. **Start the server:** `./start-all.sh` (or `.\start-all.ps1` / `start-all.bat`) automatically sets `NODE_ENV=development` and `COMMUNITY_LLM_BYPASS=true`.
+3. **Seed synthetic community tags/settings** using `supabase/seeds/community_demo.sql` (replace the placeholder UUID first—see Part 2, Step 5).
+4. **Start the server:** `./start-all.sh` (or `.\start-all.ps1` / `start-all.bat`) automatically sets `NODE_ENV=development` and `COMMUNITY_LLM_BYPASS=true`.
    - To test full local Ollama moderation instead: `./start-all.sh --ollama` (or `.\start-all.ps1 -Ollama`).
    - To test Gemini moderation instead: `./start-all.sh --gemini` (or `.\start-all.ps1 -Gemini`).
+
+#### Reproducing the DB-Level Pool Benchmark (Optional)
+Requires local PostgreSQL 16 binaries (`initdb`, `pg_ctl`, `psql`) — never uses `.env` or hosted credentials:
+```bash
+node server/scripts/benchCommunityDb.js --pg-bin /path/to/postgres/bin --label pooled-pg --iterations 50 --warmup 3 --concurrency 10 --concurrent-ops 50
+```
+*(Spins up a disposable cluster on `127.0.0.1` with synthetic data only and measures DB-adapter latency, not end-to-end API/WAN TLS latency. Its test fixture uses `INHERIT` logins to match `supabase/tests/run-community-workflows.sh`, whereas `supabase/community_roles_setup.sql` specifies `NOINHERIT`.)*
 
 > **Production reminder:** `COMMUNITY_LLM_BYPASS=true` is **refused** outside `NODE_ENV=development` / `test`. In production, set `COMMUNITY_LLM_BYPASS=false` and configure either Ollama or Gemini.
 
@@ -535,7 +551,7 @@ cd mobile && flutter test
 | **OCR Docker container won't start** | Docker Desktop isn't running, or port `8000` is busy. | Start Docker Desktop, or check what is using port `8000`. |
 | **Linux OCR `.venv` fails with `libGL.so.1` missing** | Missing OpenCV/OpenGL system libraries. | Run `sudo apt install -y libgl1 libgomp1 libglib2.0-0` (or use Docker instead). |
 | **Whisper not transcribing** | `whisper-service` isn't running on port `8001`. | Start it (Section 3B) or temporarily set `STT_PROVIDER=fake` in `server/.env`. |
-| **Community skipped at startup** | Missing `COMMUNITY_*_DATABASE_URL`, service keys, or `psql`. | Normal if you don't need Community! Otherwise check Section 3D. |
+| **Community skipped at startup** | Missing `COMMUNITY_*_DATABASE_URL` or service keys. | Normal if you don't need Community! Otherwise check Section 3D (ensure each role login URL and service key is set; `psql` is no longer required at runtime). |
 | **Phone app says "Check your internet connection"** | USB `adb reverse` reset, or phone has no internet for Supabase. | Re-run `adb reverse tcp:4000 tcp:4000` and confirm Wi-Fi/mobile data is ON. |
 | **Port `4000` or `5173` already in use** | An older process is still running. | Run `./start-all.sh --stop` (Linux/macOS) or `.\start-all.ps1 -Stop` (Windows). |
 | **Check-in brief ignores Ollama** | `checkinAi.service.js` does not support Ollama yet. | Expected—it uses the rule-based fallback unless `GEMINI_API_KEY` is set. |

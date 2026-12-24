@@ -29,8 +29,10 @@ async function runOnce(db,send) {
  }
 }
 if(require.main===module){
- const db=createDatabase(process.env.COMMUNITY_WORKER_DATABASE_URL);
+ const db=createDatabase(process.env.COMMUNITY_JOBS_DATABASE_URL||process.env.COMMUNITY_WORKER_DATABASE_URL,{role:'jobs'});
  const credentials=process.env.COMMUNITY_FCM_CREDENTIALS_FILE?JSON.parse(fs.readFileSync(process.env.COMMUNITY_FCM_CREDENTIALS_FILE,'utf8')):null;
- runOnce(db,createPushSender(credentials)).catch(()=>{process.stderr.write('Community worker unavailable; operator action required.\n');process.exitCode=1;});
+ runOnce(db,createPushSender(credentials))
+  .catch(()=>{process.stderr.write('Community worker unavailable; operator action required.\n');process.exitCode=1;})
+  .finally(()=>db.close());
 }
 module.exports={createPushSender,runOnce};

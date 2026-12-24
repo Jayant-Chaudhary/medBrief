@@ -37,8 +37,9 @@ function startIdentityServer(options = {}) {
   const supabase = createClient(env.SUPABASE_URL, env.SUPABASE_ANON_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+  const db = createDatabase(env.COMMUNITY_IDENTITY_DATABASE_URL, { role: 'identity' });
   const app = createIdentityService({
-    db: createDatabase(env.COMMUNITY_IDENTITY_DATABASE_URL),
+    db,
     secret: env.COMMUNITY_IDENTITY_SERVICE_KEY,
     verifySession: async (token) => {
       const { data, error } = await supabase.auth.getUser(token);
@@ -47,7 +48,9 @@ function startIdentityServer(options = {}) {
   });
   const port = Number(options.port || env.COMMUNITY_IDENTITY_PORT || 4101);
   const host = options.host || '127.0.0.1';
-  return app.listen(port, host);
+  const server = app.listen(port, host);
+  server.closeDb = () => db.close();
+  return server;
 }
 
 if (require.main === module) {

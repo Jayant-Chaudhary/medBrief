@@ -138,9 +138,15 @@ if (process.env.NODE_ENV !== 'test') {
     orchestratorService.stop();
     audioCache.close();
     communitySupervisor.stop();
-    server.close(() => {
-      logger.info('HTTP server closed');
-      process.exit(0);
+    const { closeAllPools } = require('./community/database');
+    const forceExit = setTimeout(() => process.exit(0), 5000);
+    if (typeof forceExit.unref === 'function') forceExit.unref();
+    Promise.resolve(closeAllPools()).finally(() => {
+      server.close(() => {
+        clearTimeout(forceExit);
+        logger.info('HTTP server closed');
+        process.exit(0);
+      });
     });
   };
 

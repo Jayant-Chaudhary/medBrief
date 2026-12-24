@@ -9,6 +9,7 @@ const { createDatabase } = require('./database');
 
 let identityServer = null;
 let safetyServer = null;
+let workerDb = null;
 let sweeperIntervalId = null;
 let isSweeping = false;
 
@@ -117,7 +118,7 @@ function start(options = {}) {
 
     // 3. Start Background Queue Sweeper
     const jobsDb = cfg.jobsDatabaseUrl || cfg.workerDatabaseUrl;
-    const workerDb = createDatabase(jobsDb);
+    workerDb = createDatabase(jobsDb, { role: 'jobs' });
     let fcmCredentials = null;
     if (cfg.fcmCredentialsFile && fs.existsSync(cfg.fcmCredentialsFile)) {
       try {
@@ -179,6 +180,7 @@ function stop() {
 
   if (identityServer && typeof identityServer.close === 'function') {
     try {
+      if (typeof identityServer.closeDb === 'function') void identityServer.closeDb();
       identityServer.close();
     } catch (_) {}
     identityServer = null;
@@ -186,9 +188,17 @@ function stop() {
 
   if (safetyServer && typeof safetyServer.close === 'function') {
     try {
+      if (typeof safetyServer.closeDb === 'function') void safetyServer.closeDb();
       safetyServer.close();
     } catch (_) {}
     safetyServer = null;
+  }
+
+  if (workerDb && typeof workerDb.close === 'function') {
+    try {
+      void workerDb.close();
+    } catch (_) {}
+    workerDb = null;
   }
 
   isSweeping = false;

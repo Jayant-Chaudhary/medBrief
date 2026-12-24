@@ -36,6 +36,15 @@ module.exports = {
   jobsDatabaseUrl: env.COMMUNITY_JOBS_DATABASE_URL || env.COMMUNITY_WORKER_DATABASE_URL || '',
   workerDatabaseUrl: env.COMMUNITY_WORKER_DATABASE_URL || '',
 
+  // Bounded PostgreSQL connection pool limits & timeouts (per capability role pool)
+  dbPoolMax: Number(env.COMMUNITY_DB_POOL_MAX || 5),
+  dbPoolIdleTimeoutMs: Number(env.COMMUNITY_DB_POOL_IDLE_TIMEOUT_MS || 30000),
+  dbConnectTimeoutMs: Number(env.COMMUNITY_DB_CONNECT_TIMEOUT_MS || 5000),
+  dbStatementTimeoutMs: Number(env.COMMUNITY_DB_STATEMENT_TIMEOUT_MS || 15000),
+  dbQueryTimeoutMs: Number(env.COMMUNITY_DB_QUERY_TIMEOUT_MS || 20000),
+  dbMaxLifetimeSeconds: Number(env.COMMUNITY_DB_MAX_LIFETIME_SEC || 300),
+  dbMaxResponseBytes: Number(env.COMMUNITY_DB_MAX_RESPONSE_BYTES || 2000000),
+
   // Secret file paths
   rulesFile: env.COMMUNITY_RULES_FILE || '',
   fcmCredentialsFile: env.COMMUNITY_FCM_CREDENTIALS_FILE || '',

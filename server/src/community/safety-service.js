@@ -36,14 +36,17 @@ function startSafetyServer(options = {}) {
   if (env.COMMUNITY_LLM_BYPASS === 'true') {
     process.stderr.write('Community LLM bypass enabled for synthetic testing; pattern removal and rules remain active.\n');
   }
+  const db = createDatabase(env.COMMUNITY_SAFETY_DATABASE_URL || env.COMMUNITY_WORKER_DATABASE_URL, { role: 'safety' });
   const app = createSafetyService({
-    db: createDatabase(env.COMMUNITY_SAFETY_DATABASE_URL || env.COMMUNITY_WORKER_DATABASE_URL),
+    db,
     screen,
     secret: env.COMMUNITY_SAFETY_SERVICE_KEY,
   });
   const port = Number(options.port || env.COMMUNITY_SAFETY_PORT || 4102);
   const host = options.host || '127.0.0.1';
-  return app.listen(port, host);
+  const server = app.listen(port, host);
+  server.closeDb = () => db.close();
+  return server;
 }
 
 if (require.main === module) {
