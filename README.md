@@ -20,6 +20,16 @@ It helps patients track symptoms, upload lab reports, and stay prepared between 
 
 ---
 
+## OSCC × Hacksagon Weekly Challenge
+
+Participating in **Open Source Code Camp (OSCC)**? Welcome! Here is how to contribute:
+
+- **Pick an issue:** Work on any open issue—[#5](https://github.com/Jayant-Chaudhary/medBrief/issues/5) (assistant state tracking), [#6](https://github.com/Jayant-Chaudhary/medBrief/issues/6) (community performance & smooth UI), [#7](https://github.com/Jayant-Chaudhary/medBrief/issues/7) (community feature proposals), or a focused deliverable under [#8](https://github.com/Jayant-Chaudhary/medBrief/issues/8) (patient web parity)—and open a PR targeting `master` from **your fork**.
+- **Hacksagon opportunity:** Top reviewed and merged PRs qualify for a **Hacksagon** chance, evaluated on code quality, test coverage, and adherence to the clinical-safety and privacy rules in [AGENTS.md](./AGENTS.md).
+- **Before opening a PR:** Check existing open PRs first to avoid duplicate work, keep each PR focused on **one deliverable**, and fill in the `Labels:` line in the PR template (e.g., `Labels: bug, hacksagon, challenge-1`) so our auto-labeler tags it automatically.
+
+---
+
 ## Start Here (Documentation Guide)
 
 New to the project? Read these in order:
@@ -93,8 +103,10 @@ Full beginner instructions (including Windows CMD/PowerShell and Supabase setup)
 
 **Linux / macOS:**
 ```bash
-git clone https://github.com/Jayant-Chaudhary/health-on-project.git
-cd health-on-project
+# Fork Jayant-Chaudhary/medBrief on GitHub first, then clone your fork:
+git clone https://github.com/<your-username>/medBrief.git
+# (Or clone the main repo directly to explore: https://github.com/Jayant-Chaudhary/medBrief.git)
+cd medBrief
 ./setup.sh
 ```
 
@@ -128,7 +140,7 @@ Then:
 ## Project Folder Map
 
 ```text
-health-on-project/
+medBrief/
 ├── client/             # Doctor web dashboard (React, Vite, Tailwind CSS)
 ├── server/             # Single-Node backend API (Express, Socket.IO, Community in-process)
 ├── mobile/             # Optional Android patient app (Flutter)
