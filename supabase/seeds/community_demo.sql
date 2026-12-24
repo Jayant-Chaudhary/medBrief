@@ -6,7 +6,7 @@
 begin;
 do $$
 declare
-  test_doctor_auth_id uuid := 'b0ca34a0-69f0-4085-9ffe-fd2751d2bd33';
+  test_doctor_auth_id uuid := '00000000-0000-0000-0000-000000000000'; -- Replace with your test doctor's Authentication > Users UUID
   doctor_member uuid;
   existing_version text;
 begin

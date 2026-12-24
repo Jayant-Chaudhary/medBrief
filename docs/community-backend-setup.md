@@ -73,12 +73,12 @@ are not supplied by Git:
 | Old computer | Destination on new computer |
 | --- | --- |
 | `server/.env` | New project's `server/.env` |
-| `/home/jayant/medbrief-private/identity.env` | `$MEDBRIEF_PRIVATE_DIR/identity.env` |
-| `/home/jayant/medbrief-private/saftey.env` | `$MEDBRIEF_PRIVATE_DIR/saftey.env` |
-| `/home/jayant/medbrief-private/jobs.env` | `$MEDBRIEF_PRIVATE_DIR/jobs.env` |
-| `/home/jayant/medbrief-private/community-rules.json` | `$MEDBRIEF_PRIVATE_DIR/community-rules.json` |
-| `/home/jayant/medbrief-private/firebase-worker.json` | `$MEDBRIEF_PRIVATE_DIR/firebase-worker.json`, if testing push |
-| `/home/jayant/medbrief-private/community-test-accounts.json` | Optional: private synthetic test login credentials |
+| `<OLD_PRIVATE_DIR>/identity.env` | `$MEDBRIEF_PRIVATE_DIR/identity.env` |
+| `<OLD_PRIVATE_DIR>/saftey.env` | `$MEDBRIEF_PRIVATE_DIR/saftey.env` |
+| `<OLD_PRIVATE_DIR>/jobs.env` | `$MEDBRIEF_PRIVATE_DIR/jobs.env` |
+| `<OLD_PRIVATE_DIR>/community-rules.json` | `$MEDBRIEF_PRIVATE_DIR/community-rules.json` |
+| `<OLD_PRIVATE_DIR>/firebase-worker.json` | `$MEDBRIEF_PRIVATE_DIR/firebase-worker.json`, if testing push |
+| `<OLD_PRIVATE_DIR>/community-test-accounts.json` | Optional: private synthetic test login credentials |
 
 Keep the existing filename **`saftey.env`**, including that spelling, to match the commands
 below. If you rename it, update every command accordingly. Do not transfer old backup
@@ -102,7 +102,7 @@ Those examples contain placeholders, not working credentials.
 ## 3. Edit paths and verify each env file
 
 Values inside env files need **literal absolute paths on the new computer**. Do not
-leave `/home/jayant/...` paths there unless the new computer actually uses those paths.
+leave old machine-specific `/home/<user>/...` paths there unless the new computer actually uses those paths.
 Do not assume `$HOME` or `$MEDBRIEF_PRIVATE_DIR` expands inside an env-file value.
 
 ### Public API: `server/.env`
@@ -456,7 +456,7 @@ not automatically appear there.
 | Notice `enabled: false` | Same Supabase project? Required settings/verified on-call roster? Bypass does not skip readiness. |
 | New post stays pending | Worker running repeatedly? Configured delay elapsed? Read My posts for held revisions. |
 | Safety fails without bypass | Local Ollama, installed `qwen3:8b`, valid version/rules and model latency. |
-| Rules/FCM file not found | Replace old `/home/jayant/...` paths with literal absolute paths on the new machine. |
+| Rules/FCM file not found | Replace old `/home/<user>/...` paths with literal absolute paths on the new machine. |
 | Postman works on the host, Android does not | Emulator versus LAN/USB URL, firewall, debug HTTP and app config rebuild. |
 | Inbox works but no push | Firebase credentials/project, app config, permission/registration, worker and operations alerts. |
 

@@ -1,98 +1,78 @@
-re# Windows Startup Guide: Running the App on Physical Phone via USB
+# Windows Guide: Running the Mobile App on an Android Phone via USB
 
-This guide contains the exact Windows PowerShell commands needed to start all backend services and run the mobile Flutter app on a real Android phone via USB debugging.
+This guide shows the Windows PowerShell commands to run the Flutter patient app on a physical Android phone over USB debugging.
 
 ---
 
-## Step 0: Ensure `mobile/config.json` is set to Localhost
+## Step 1: Configure `mobile/config.json`
 
-Open `mobile/config.json` and verify `API_BASE_URL` points to `127.0.0.1:4000`:
+Copy `mobile/config.example.json` to `mobile/config.json` and fill in your **own** Supabase project URL and publishable/anon key:
 
 ```json
 {
-  "SUPABASE_URL": "https://bgvnqpjxhflsjuebqvdr.supabase.co",
-  "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_QTXvGbJOaEivta3Tv99v5A_aRnPno7f",
+  "SUPABASE_URL": "https://YOUR_PROJECT.supabase.co",
+  "SUPABASE_PUBLISHABLE_KEY": "YOUR_SUPABASE_PUBLISHABLE_OR_LEGACY_ANON_KEY",
   "API_BASE_URL": "http://127.0.0.1:4000"
 }
 ```
-*(Note: For local Wi-Fi hosting without USB cable/adb, set `API_BASE_URL` to your computer's local Wi-Fi IP e.g. `http://192.168.31.82:4000`. Use `http://10.0.2.2:4000` only if testing on the Android Emulator, and `http://127.0.0.1:4000` for physical phone USB debugging with adb reverse).*
+
+- **Physical phone over USB (`adb reverse`)**: keep `"http://127.0.0.1:4000"`.
+- **Android Emulator**: use `"http://10.0.2.2:4000"`.
+- **Same Wi-Fi network (without USB cable)**: use `"http://<YOUR_PC_LAN_IP>:4000"`.
 
 ---
 
-## Step 1: ADB Port Forwarding (Terminal / Setup)
+## Step 2: Start the Single-Node Backend API
 
-Make sure your phone is connected via USB, **USB Debugging** is turned ON, and the phone is connected to Wi-Fi/Mobile Data (needed for Supabase).
+From the repo root in PowerShell (the Community Identity, Safety, and background sweeper services run automatically inside the main Node.js API when configured in `server\.env`):
 
-1. Check attached devices:
-   ```powershell
-   adb devices
-   ```
-
-2. Forward port `4000` to the phone over USB:
-   - **If only your phone is connected:**
-     ```powershell
-     adb reverse tcp:4000 tcp:4000
-     ```
-   - **If both phone and emulator are active** (specify device ID):
-     ```powershell
-     adb -s ZA2232GKKP reverse tcp:4000 tcp:4000
-     ```
-
-3. Verify it is active:
-   ```powershell
-   adb -s ZA2232GKKP reverse --list
-   ```
-   *(Should show: `(reverse) tcp:4000 tcp:4000`)*
-
----
-
-## Backend Services (Terminals 1 to 4)
-
-Open 4 separate PowerShell terminals:
-
-### Terminal 1 — Identity Service
 ```powershell
-cd D:\Projects\health-on-project\server
-node --env-file="D:\Projects\tempo\medbrief-private\identity.env" src/community/identity-service.js
-```
-
-### Terminal 2 — Safety Service
-```powershell
-cd D:\Projects\health-on-project\server
-$env:NODE_ENV="development"; $env:COMMUNITY_LLM_BYPASS="true"; node --env-file="D:\Projects\tempo\medbrief-private\saftey.env" src/community/safety-service.js
-```
-
-### Terminal 3 — Main Express API Server
-```powershell
-cd D:\Projects\health-on-project\server
+cd server
+$env:NODE_ENV="development"
+$env:COMMUNITY_LLM_BYPASS="true"
 npm run dev
 ```
 
-### Terminal 4 — Background Jobs Worker
+*(Or run `.\start-all.ps1 -CoreOnly` from the repo root.)*
+
+---
+
+## Step 3: Forward Port 4000 Over USB
+
+Enable **Developer Options → USB Debugging** on your phone, connect it with a USB cable, and make sure the phone has internet access (for Supabase).
+
 ```powershell
-cd D:\Projects\health-on-project\server
-while ($true) { node --env-file="D:\Projects\tempo\medbrief-private\jobs.env" src/community/worker.js; Start-Sleep -Seconds 10 }
+adb devices
+adb reverse tcp:4000 tcp:4000
+adb reverse --list
+```
+
+If more than one device/emulator is attached, pass `-s <DEVICE_ID>`:
+
+```powershell
+adb -s <DEVICE_ID> reverse tcp:4000 tcp:4000
 ```
 
 ---
 
-## Step 2: Flutter App (Terminal 5)
+## Step 4: Run the Flutter App
 
-Open a 5th PowerShell terminal:
+In a second PowerShell window:
 
 ```powershell
-cd D:\Projects\health-on-project\mobile
-flutter run -d ZA2232GKKP --dart-define-from-file=config.json
+cd mobile
+flutter pub get
+flutter run --dart-define-from-file=config.json
 ```
-*(Or simply `flutter run --dart-define-from-file=config.json` if the emulator is closed).*
+
+*(Pass `-d <DEVICE_ID>` if more than one device is connected.)*
 
 ---
 
-## Quick Troubleshooting Checklist
+## Troubleshooting
+
 - **"Check your internet connection and try again"**:
-  1. Phone must have Wi-Fi or mobile data turned on (for Supabase).
-  2. Run `adb -s ZA2232GKKP reverse tcp:4000 tcp:4000` again (if the cable was unplugged).
+  1. Ensure the phone has Wi-Fi or mobile data enabled (needed for Supabase).
+  2. Re-run `adb reverse tcp:4000 tcp:4000` (it resets when you unplug the cable).
   3. Confirm `mobile/config.json` uses `"http://127.0.0.1:4000"`.
-- **"error: more than one device/emulator"**:
-  Always pass `-s <DEVICE_ID>` (e.g. `-s ZA2232GKKP`) or close the Android Emulator.
-
+- **"more than one device/emulator"**: pass `-d <DEVICE_ID>` to `flutter run` and `-s <DEVICE_ID>` to `adb`, or close the emulator.

@@ -31,7 +31,7 @@ class GeminiDraftProvider extends DraftProviderInterface {
     super();
     this.name = 'gemini';
     this.apiKey = options.apiKey || config.geminiApiKey;
-    this.modelVersion = options.model || config.geminiDraftModel || 'gemini-3.5-flash-lite';
+    this.modelVersion = options.model || config.geminiDraftModel || 'gemini-flash-lite-latest';
     this.timeoutMs = options.timeoutMs || config.draftTimeoutMs || 60000;
   }
 
@@ -57,9 +57,8 @@ class GeminiDraftProvider extends DraftProviderInterface {
     const maxRetries = 3;
     const candidateModels = [
       this.modelVersion,
-      'gemini-3.5-flash-lite',
       'gemini-flash-lite-latest',
-      'gemini-3.5-flash',
+      'gemini-3.1-flash-lite',
     ].filter((m, idx, arr) => arr.indexOf(m) === idx);
 
     let lastError;

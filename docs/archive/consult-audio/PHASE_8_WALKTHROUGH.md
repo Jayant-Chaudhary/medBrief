@@ -228,4 +228,4 @@ flutter test test/consult_audio_adts_test.dart test/consult_audio_chunker_test.d
 
 1. **Phase 9 (Batch Cross-Check and One-Device Fallback)**:
    - Rebuilds continuous audio track from stored chunks with ffmpeg and submits to Sarvam batch with speaker diarization to cross-check real-time labels.
-   - Per standing rules in [AGENTS.md](file:///home/jayant/Code/health-on/health-on-project/AGENTS.md), Phase 9 will begin only upon your explicit request.
+   - Per standing rules in [AGENTS.md](../../../AGENTS.md), Phase 9 will begin only upon your explicit request.

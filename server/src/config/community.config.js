@@ -40,10 +40,10 @@ module.exports = {
   rulesFile: env.COMMUNITY_RULES_FILE || '',
   fcmCredentialsFile: env.COMMUNITY_FCM_CREDENTIALS_FILE || '',
 
-  // LLM screening controls
-  llmProvider: env.COMMUNITY_LLM_PROVIDER || (env.GEMINI_API_KEY ? 'gemini' : 'ollama'),
+  // LLM screening controls (local Ollama by default; set 'gemini' to opt into cloud)
+  llmProvider: env.COMMUNITY_LLM_PROVIDER || 'ollama',
   geminiApiKey: env.GEMINI_API_KEY || env.LLM_API_KEY || '',
-  geminiModel: env.COMMUNITY_GEMINI_MODEL || 'gemini-3.5-flash-lite',
+  geminiModel: env.COMMUNITY_GEMINI_MODEL || 'gemini-flash-lite-latest',
   llmBypass: env.COMMUNITY_LLM_BYPASS === 'true',
   llmTimeoutMs: Number(env.COMMUNITY_LLM_TIMEOUT_MS || 30000),
   ollamaUrl: env.OLLAMA_URL || 'http://127.0.0.1:11434',

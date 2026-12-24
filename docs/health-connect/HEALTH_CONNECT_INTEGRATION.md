@@ -31,12 +31,12 @@ An end-to-end, privacy-compliant, non-breaking wearable integration pipeline:
 
 ## 3. Architecture & File Catalog
 
-### A. Database Migrations (`supaBase/`)
-- **`supaBase/migrations/20261104000000_patient_device_metrics.sql`:**
+### A. Database Migrations (`supabase/`)
+- **`supabase/migrations/20261104100000_patient_device_metrics.sql`:**
   - Table `patient_device_metrics`: Daily aggregated physical and wearable records.
   - Unique constraint on `(patient_id, metric_date, source)` ensuring idempotent upserts.
   - Row Level Security (RLS) enabled with role-scoped policies for patients and assigned clinicians.
-- **`supaBase/rollbacks/20261104000000_patient_device_metrics.sql`:** Clean rollback script.
+- **`supabase/rollbacks/20261104000000_patient_device_metrics.sql`:** Clean rollback script.
 
 ### B. Server Implementation (`server/`)
 - **`server/src/config/deviceMetrics.config.js`:** Centralized thresholds (resting tachycardia: 100 bpm, systolic BP: 140 mmHg, diastolic BP: 90 mmHg, mobility drop: 40%, sleep deficit: 5.5h).

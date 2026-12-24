@@ -66,7 +66,7 @@ For the current local setup, start the identity service from `server/` using its
 dedicated file, rather than the public API's `.env`:
 
 ```bash
-node --env-file=/home/jayant/medbrief-private/identity.env src/community/identity-service.js
+node --env-file="$MEDBRIEF_PRIVATE_DIR/identity.env" src/community/identity-service.js
 ```
 
 Use Node 20 or later, as required by the server. `node -r dotenv/config` alone reads
@@ -195,7 +195,7 @@ environment file (the current local filename is `saftey.env`):
 
 ```bash
 NODE_ENV=development COMMUNITY_LLM_BYPASS=true \
-  node --env-file=/home/jayant/medbrief-private/saftey.env \
+  node --env-file="$MEDBRIEF_PRIVATE_DIR/saftey.env" \
   src/community/safety-service.js
 ```
 

@@ -1,31 +1,33 @@
 @echo off
 rem ==============================================================================
-rem Health-On (MedBrief) Automated Setup Script for Windows (Batch / CMD)
+rem Health-On (MedBrief) Minimal Setup Script for Windows (CMD)
 rem
-rem Configures environment files, installs Node.js & Python dependencies,
-rem sets up virtual environments, and prepares the workspace for execution.
+rem Does ONLY the basic steps needed for the core API + web dashboard:
+rem   1. Checks Node.js (>= 20), npm, and Git.
+rem   2. Copies server\.env and client\.env from templates (never overwrites).
+rem   3. Installs npm dependencies for server\ and client\.
+rem   4. Generates a 4096-bit RSA keypair for storage encryption if missing.
+rem
+rem Optional add-ons (PaddleOCR Docker, Whisper, Ollama, Flutter) are in SETUP.md.
 rem ==============================================================================
 
 setlocal enabledelayedexpansion
 
 echo ================================================================
-echo       Health-On (MedBrief) Automated Setup for Windows
+echo       Health-On (MedBrief) Minimal Setup (Windows CMD)
 echo ================================================================
 echo.
 
-rem ------------------------------------------------------------------------------
-rem 1. Check Prerequisites
-rem ------------------------------------------------------------------------------
-echo [1/6] Checking system prerequisites...
+rem 1. Check prerequisites
+echo [1/4] Checking prerequisites...
 
 where node >nul 2>nul
 if %errorlevel% neq 0 (
-    echo [ERROR] Node.js is not found in PATH.
-    echo Please install Node.js 20+ (recommended v24) from https://nodejs.org/
+    echo [ERROR] Node.js is not found in PATH. Install Node.js 20+ from https://nodejs.org/
     exit /b 1
 )
 for /f "tokens=*" %%i in ('node -v') do set NODE_VER=%%i
-echo   [OK] Node.js !NODE_VER! found.
+echo   [OK] Node.js !NODE_VER!
 
 where npm >nul 2>nul
 if %errorlevel% neq 0 (
@@ -33,81 +35,41 @@ if %errorlevel% neq 0 (
     exit /b 1
 )
 for /f "tokens=*" %%i in ('npm -v') do set NPM_VER=%%i
-echo   [OK] npm !NPM_VER! found.
+echo   [OK] npm v!NPM_VER!
 
 where git >nul 2>nul
 if %errorlevel% equ 0 (
-    echo   [OK] Git found.
+    echo   [OK] Git detected
 ) else (
-    echo   [WARN] Git not found in PATH.
+    echo   [i] Git not found (optional after cloning)
 )
 
-where python >nul 2>nul
-if %errorlevel% equ 0 (
-    for /f "tokens=*" %%i in ('python --version 2^>^&1') do set PY_VER=%%i
-    echo   [OK] Python !PY_VER! found.
-    set HAS_PYTHON=1
-) else (
-    echo   [WARN] Python not found in PATH. Microservices (OCR/Whisper) will be skipped.
-    set HAS_PYTHON=0
-)
-
-where flutter >nul 2>nul
-if %errorlevel% equ 0 (
-    echo   [OK] Flutter SDK found.
-    set HAS_FLUTTER=1
-) else (
-    echo   [INFO] Flutter not found (optional, only needed for mobile app development).
-    set HAS_FLUTTER=0
-)
-
-where docker >nul 2>nul
-if %errorlevel% equ 0 (
-    echo   [OK] Docker found.
-) else (
-    echo   [INFO] Docker not found (optional, for Redis cache and containerized OCR).
-)
-
+rem 2. Copy env templates
 echo.
-rem ------------------------------------------------------------------------------
-rem 2. Configure Environment Files (.env)
-rem ------------------------------------------------------------------------------
-echo [2/6] Configuring environment configuration files...
+echo [2/4] Creating environment files from templates...
 
 if not exist "server\.env" (
     if exist "server\.env.example" (
         copy "server\.env.example" "server\.env" >nul
-        echo   [OK] Created server\.env from template.
+        echo   [OK] Created server\.env
     )
 ) else (
-    echo   [INFO] server\.env already exists (preserved).
+    echo   [i] server\.env already exists (kept)
 )
 
 if not exist "client\.env" (
     if exist "client\.env.example" (
         copy "client\.env.example" "client\.env" >nul
-        echo   [OK] Created client\.env from template.
+        echo   [OK] Created client\.env
     )
 ) else (
-    echo   [INFO] client\.env already exists (preserved).
+    echo   [i] client\.env already exists (kept)
 )
 
-if not exist "mobile\config.json" (
-    if exist "mobile\config.example.json" (
-        copy "mobile\config.example.json" "mobile\config.json" >nul
-        echo   [OK] Created mobile\config.json from template.
-    )
-) else (
-    echo   [INFO] mobile\config.json already exists (preserved).
-)
-
+rem 3. Install core npm packages
 echo.
-rem ------------------------------------------------------------------------------
-rem 3. Install Node.js Backend & Frontend Packages
-rem ------------------------------------------------------------------------------
-echo [3/6] Installing Node.js dependencies...
+echo [3/4] Installing Node.js dependencies (server and client)...
 
-echo   --> Installing server dependencies (server\)...
 cd server
 call npm install --no-audit --prefer-offline
 if %errorlevel% neq 0 (
@@ -116,9 +78,8 @@ if %errorlevel% neq 0 (
     exit /b 1
 )
 cd ..
-echo   [OK] Server dependencies installed.
+echo   [OK] server\ dependencies installed
 
-echo   --> Installing client dependencies (client\)...
 cd client
 call npm install --no-audit --prefer-offline
 if %errorlevel% neq 0 (
@@ -127,116 +88,38 @@ if %errorlevel% neq 0 (
     exit /b 1
 )
 cd ..
-echo   [OK] Client dependencies installed.
+echo   [OK] client\ dependencies installed
 
+rem 4. Generate 4096-bit RSA keypair if missing
 echo.
-rem ------------------------------------------------------------------------------
-rem 4. Generate Storage Envelope Encryption Keys
-rem ------------------------------------------------------------------------------
-echo [4/6] Checking storage encryption keypair...
-findstr /C:"STORAGE_ENCRYPTION_RSA_PUBLIC_KEY=" server\.env >nul 2>&1
+echo [4/4] Checking storage encryption keys (RSA 4096-bit)...
+findstr /R "^STORAGE_ENCRYPTION_RSA_PUBLIC_KEY=." server\.env >nul 2>&1
 if %errorlevel% neq 0 (
-    echo   --> Generating 2048-bit RSA keypair for storage envelope encryption...
-    node server\scripts\generateEncryptionKeys.js --bits 2048 > "%TEMP%\keys.tmp" 2>&1
-    for /f "tokens=*" %%a in ('findstr /C:"STORAGE_ENCRYPTION_RSA_PUBLIC_KEY=" "%TEMP%\keys.tmp"') do (
+    node server\scripts\generateEncryptionKeys.js --bits 4096 > "%TEMP%\healthon_keys.tmp" 2>&1
+    echo. >> server\.env
+    echo STORAGE_ENCRYPTION_KEY_ID="v1" >> server\.env
+    for /f "tokens=*" %%a in ('findstr /B /C:"STORAGE_ENCRYPTION_RSA_PUBLIC_KEY=" "%TEMP%\healthon_keys.tmp"') do (
         echo %%a >> server\.env
     )
-    for /f "tokens=*" %%b in ('findstr /C:"STORAGE_ENCRYPTION_RSA_PRIVATE_KEY=" "%TEMP%\keys.tmp"') do (
+    for /f "tokens=*" %%b in ('findstr /B /C:"STORAGE_ENCRYPTION_RSA_PRIVATE_KEY=" "%TEMP%\healthon_keys.tmp"') do (
         echo %%b >> server\.env
     )
-    if exist "%TEMP%\keys.tmp" del "%TEMP%\keys.tmp"
-    echo   [OK] Storage encryption keys generated and added to server\.env.
+    if exist "%TEMP%\healthon_keys.tmp" del "%TEMP%\healthon_keys.tmp"
+    echo   [OK] Generated 4096-bit RSA keys and saved to server\.env
 ) else (
-    echo   [OK] Storage encryption keys already present in server\.env.
+    echo   [OK] Storage encryption keys already present in server\.env
 )
 
 echo.
-rem ------------------------------------------------------------------------------
-rem 5. Setup Python Microservices (OCR and Whisper)
-rem ------------------------------------------------------------------------------
-echo [5/6] Setting up Python microservices...
-
-if "!HAS_PYTHON!"=="1" (
-    rem PaddleOCR Virtual Environment
-    if exist "PaddleOCRFastAPI" (
-        echo   --> Setting up PaddleOCR virtual environment...
-        cd PaddleOCRFastAPI
-        if not exist "venv" (
-            python -m venv venv
-            call venv\Scripts\activate.bat
-            python -m pip install --upgrade pip >nul 2>&1
-            if exist "requirements.txt" (
-                echo       Installing PaddleOCR dependencies (this may take a few minutes)...
-                pip install -r requirements.txt
-            )
-            call venv\Scripts\deactivate.bat
-            echo   [OK] PaddleOCR virtual environment configured.
-        ) else (
-            echo   [INFO] PaddleOCR venv already exists.
-        )
-        cd ..
-    )
-
-    rem Faster-Whisper STT Virtual Environment
-    if exist "whisper-service" (
-        echo   --> Setting up Whisper STT virtual environment...
-        cd whisper-service
-        if not exist "venv" (
-            python -m venv venv
-            call venv\Scripts\activate.bat
-            python -m pip install --upgrade pip >nul 2>&1
-            if exist "requirements.txt" (
-                echo       Installing Whisper STT dependencies...
-                pip install -r requirements.txt
-            )
-            call venv\Scripts\deactivate.bat
-            echo   [OK] Whisper STT virtual environment configured.
-        ) else (
-            echo   [INFO] Whisper STT venv already exists.
-        )
-        cd ..
-    )
-) else (
-    echo   [INFO] Skipping Python microservices (Python not installed).
-)
-
-rem Mobile Flutter Packages
-if "!HAS_FLUTTER!"=="1" (
-    if exist "mobile" (
-        echo.
-        echo   --> Fetching Flutter mobile dependencies...
-        cd mobile
-        call flutter pub get
-        cd ..
-        echo   [OK] Flutter packages installed.
-    )
-)
-
-echo.
-rem ------------------------------------------------------------------------------
-rem 6. Completion Summary
-rem ------------------------------------------------------------------------------
 echo ================================================================
-echo                Setup Completed Successfully!
+echo                   Minimal Setup Complete!
 echo ================================================================
 echo.
-echo Next Steps:
-echo 1. Open "server\.env" and fill in your Supabase credentials:
-echo      - SUPABASE_URL
-echo      - SUPABASE_ANON_KEY
-echo      - SUPABASE_SERVICE_ROLE_KEY
-echo      - GEMINI_API_KEY (optional, fallback engine active)
-echo.
-echo 2. Apply database migrations from "supabase\migrations\" in Supabase SQL Editor.
-echo.
-echo 3. Start all services using:
-echo      start-all.bat
-echo    (or in PowerShell: .\start-all.ps1)
-echo.
-echo Access URLs:
-echo   - Clinician Dashboard:  http://localhost:5173
-echo   - Backend REST API:     http://localhost:4000
-echo   - OCR Microservice:     http://localhost:8000/docs
-echo   - Whisper STT:          http://localhost:8001/health
+echo Next steps:
+echo   1. Create your own Supabase project and apply supabase\migrations\.
+echo   2. Add your Supabase URL and keys to server\.env and client\.env.
+echo   3. Start the core app:  start-all.bat
+echo   4. For PaddleOCR (Docker), Whisper STT, Ollama, Community, and Mobile,
+echo      see the independent guides in SETUP.md.
 echo.
 pause

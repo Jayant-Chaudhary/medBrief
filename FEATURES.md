@@ -52,7 +52,7 @@ The **AI Clinical Brief** synthesizes an entire interval's worth of check-in ans
 
 - **Interval Scoping**: Only synthesizes events occurring between the previous consultation and the current visit.
 - **Priority Badging**: Classifies overall interval trajectory as **Red** (urgent), **Amber** (review), or **Green** (reassuring).
-- **Deterministic Offline Rule Engine**: If the Gemini API key is missing or network connectivity is lost, an offline rule-based clinical engine deterministically evaluates the responses with 100% operational uptime.
+- **Deterministic Offline Rule Engine**: If `GEMINI_API_KEY` is missing or network connectivity is lost, an offline rule-based clinical engine deterministically evaluates the responses with 100% operational uptime. *(Note: Ollama/local LLM is not wired for check-in briefs yet.)*
 
 ---
 
@@ -64,8 +64,8 @@ Health-On introduces a **dual-device ambient consultation recording pipeline**:
 
 - **Dual-Device Simultaneous Recording**: Both the clinician's web browser and the patient's smartphone record the visit simultaneously. This spatial diversity eliminates directional blind spots and acoustic muffling.
 - **Streaming Chunks**: Audio is captured in 15–25 second chunks using client-side pause detection (`SILENCE_DBFS = -45 dB`) and uploaded idempotently over HTTPS.
-- **STT Provider Agnostic**: The backend seamlessly switches between local **Faster-Whisper** (`port 8001` on CUDA GPU) and **Sarvam AI** cloud speech models.
-- **Automated SOAP Notes Drafting**: Audio transcript segments are merged, attributed by speaker, and synthesized by Google Gemini into a structured SOAP note (Subjective, Objective, Assessment, Plan).
+- **STT Provider Agnostic**: The backend defaults to local **Faster-Whisper** (`port 8001`) and can switch to **Sarvam AI** cloud speech models (or `fake` for tests).
+- **Automated SOAP Notes Drafting**: Audio transcript segments are merged, attributed by speaker, and synthesized by local **Ollama (`qwen3:8b`)** by default—or Google Gemini (`gemini-flash-lite-latest`) if opted in—into a structured note (Subjective, Objective, Assessment, Plan).
 - **Clinician Review Modal**: The doctor reviews, edits, and electronically signs the notes before they become part of the medical record.
 
 ---
@@ -74,7 +74,7 @@ Health-On introduces a **dual-device ambient consultation recording pipeline**:
 
 Expectant mothers frequently undergo tests at external commercial laboratories and bring paper printouts or photos of lab reports to appointments.
 
-Health-On uses **PaddleOCR** paired with **pdfplumber** to digitize these reports:
+Health-On uses **PaddleOCR 3.7 (`PP-OCRv6_small`)** paired with **pdfplumber** to digitize these reports:
 - **Biochemical Metric Normalization**: Maps hospital-specific terminology into unified clinical concepts (e.g. `"HGB"`, `"Hb"`, `"Hgb"` $\rightarrow$ `"hemoglobin"`).
 - **Reference Range Validation**: Flags values falling outside gestational-age-specific reference intervals.
 - **Safety Triage Queue**: Unmatched metrics or reports with OCR confidence below 85% are placed in a triage queue for clinician review before being committed to the patient's permanent flowsheet.
@@ -114,5 +114,5 @@ Pregnancy can be isolating, and mothers frequently seek peer advice. Health-On p
   - Layer 2: Server-side random community pseudonym.
   - Layer 3: Mother's chosen public username.
   - Clinicians and moderators cannot link a community post to a patient's real medical profile.
-- **Automated AI Moderation**: Every post is screened by Google Gemini or local Ollama to redact phone numbers, addresses, and full names before publication.
+- **Automated AI Moderation**: Posts are screened locally via **Ollama** by default (or **Gemini `gemini-flash-lite-latest`** when opted in; `COMMUNITY_LLM_BYPASS=true` in local dev scripts keeps regex contact removal and keyword rules active) to redact phone numbers, addresses, and full names before publication.
 - **Distress Escalation**: Posts exhibiting severe distress trigger supportive resources without deanonymizing the user.

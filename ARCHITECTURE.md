@@ -1,214 +1,179 @@
-# Health-On (MedBrief) — System Architecture & Technical Specification
+# Health-On (MedBrief) — Architecture Guide (Plain English)
 
-This document provides a comprehensive architectural breakdown of the **Health-On (MedBrief)** platform, detailing system topology, component interactions, database schemas, security layers, and asynchronous event pipelines.
+This guide explains how **Health-On (MedBrief)** works under the hood without assuming you already know every tool in the stack.
 
 ---
 
-## 1. High-Level System Architecture
+## 1. The Big Picture
 
-Health-On employs a hybrid microservices-and-modular-monolith architecture designed for high availability, low-latency offline resilience, and strict clinical privacy.
+Health-On has **3 main pieces** you run every day, plus **optional helper services** you can turn on as needed:
 
 ```mermaid
 flowchart TD
-    subgraph Clients["User Applications"]
-        DoctorWeb["React Doctor Dashboard\n(Vite 5, React 18, Tailwind CSS)\nPort 5173"]
-        PatientMobile["Flutter Companion App\n(Android 12+, Riverpod / MVC)\nPort 4000 via ADB / Wi-Fi"]
+    subgraph Apps["1. Apps People Use"]
+        Web["Doctor Web App (client/)\nReact + Vite • Port 5173"]
+        Mobile["Patient Android App (mobile/)\nFlutter • Optional"]
     end
 
-    subgraph CoreBackend["Core Backend API & Orchestration"]
-        APIGateway["Express.js API Gateway & WebSocket Server\n(Node.js 20+ / 24)\nPort 4000"]
-        SynthesisEngine["AI Pre-Visit Brief Synthesizer\n(Gemini Flash-Lite / Rule-Based Fallback)"]
-        AudioOrchestrator["Consultation Audio Orchestrator\n(Dual-Device Ingestion & Gap Recovery)"]
-        AssistantEngine["Clinical In-App Assistant\n(Screen Reader & Action Executor)"]
+    subgraph Server["2. Single Node.js Backend (server/ • Port 4000)"]
+        API["Express REST API + Socket.IO\n(handles auth checks, uploads, encryption)"]
+        AudioOrch["Consultation Audio Orchestrator\n(merges doctor + patient recordings)"]
+        Checkin["Prenatal Check-in Engine\n(rule-based fallback or Gemini;\nno Ollama support yet)"]
+        Assistant["In-App Assistant (Optional)\n(Ollama gemma4:e4b or Gemini)"]
+        CommSup["Community Supervisor (In-Process)\nIdentity: 127.0.0.1:4101\nSafety: 127.0.0.1:4102\nBackground Sweeper"]
     end
 
-    subgraph Microservices["Dedicated Microservices"]
-        PaddleOCR["Document OCR Service\n(FastAPI + PaddleOCR v4)\nPort 8000"]
-        WhisperSTT["Speech-to-Text Microservice\n(FastAPI + Faster-Whisper / CUDA)\nPort 8001"]
-        RedisBuffer["Redis Audio Buffer Cache\n(Docker, Port 6379)"]
-        CommunityIdentity["Community Identity Service\n(Isolated Process / Port 4101)"]
-        CommunitySafety["Community Safety & Moderation\n(Gemini / Ollama / Port 4102)"]
+    subgraph Helpers["3. Optional Local Helper Services"]
+        OCR["PaddleOCR Service (Docker • Port 8000)\nFastAPI + pdfplumber + PP-OCRv6"]
+        Whisper["Whisper STT (Port 8001)\nFaster-Whisper (CPU or CUDA GPU)"]
+        Ollama["Ollama (Port 11434)\nqwen3:8b & gemma4:e4b"]
+        Redis["Redis Cache (Port 6379)\nTemporary audio speed buffer"]
     end
 
-    subgraph StorageLayer["Data & Persistence Layer"]
-        PostgresDB[("Supabase PostgreSQL\n(Strict RLS on all 30+ tables)")]
-        PrivateStorage[("Supabase Private Storage\n(Encrypted Blobs: Reports & Audio)")]
+    subgraph Data["4. Your Own Supabase Project"]
+        DB[("PostgreSQL Database\n(Row-Level Security enabled)")]
+        Storage[("Private Storage Buckets\nlab-reports • prescriptions • consult-audio")]
+        Auth["Supabase Auth\n(JWT login & session refresh)"]
     end
 
-    DoctorWeb <-->|HTTPS REST & WebSockets| APIGateway
-    PatientMobile <-->|HTTPS REST & Audio Chunks| APIGateway
+    Web <-->|HTTPS REST + Socket.IO| API
+    Mobile <-->|HTTPS REST + Audio Chunks| API
 
-    APIGateway --> SynthesisEngine
-    APIGateway --> AudioOrchestrator
-    APIGateway --> AssistantEngine
+    API --> AudioOrch
+    API --> Checkin
+    API --> Assistant
+    API --> CommSup
 
-    APIGateway <-->|POST /predict| PaddleOCR
-    AudioOrchestrator <-->|POST /transcribe| WhisperSTT
-    AudioOrchestrator <-->|Temporary Chunks| RedisBuffer
-    APIGateway <-->|Loopback Auth| CommunityIdentity
-    APIGateway <-->|PII Redaction| CommunitySafety
+    API <-->|POST /document/process| OCR
+    AudioOrch <-->|POST /transcribe| Whisper
+    AudioOrch <-->|Optional cache| Redis
+    API <-->|Local LLM inference| Ollama
+    CommSup <-->|Local moderation or bypass| Ollama
 
-    APIGateway <-->|SQL Queries via RLS| PostgresDB
-    AudioOrchestrator <-->|Archive Chunks & Notes| PrivateStorage
-    PaddleOCR <-->|Fetch Source PDFs| PrivateStorage
+    API <-->|Service role + RLS checks| DB
+    API <-->|Encrypted blobs| Storage
+    Web & Mobile <-->|Login / tokens| Auth
 ```
 
----
-
-## 2. Core Service Topology
-
-### 2.1 Backend API Server (`server/`)
-- **Runtime**: Node.js v24 (leveraging native `--env-file` parameter and modern ES features).
-- **HTTP Framework**: Express.js with Zod schema validation across all route boundaries.
-- **Real-Time Communication**: Socket.IO server used strictly for server-to-client push events (e.g. consultation state changes, audio upload acknowledgments).
-- **Resilience**: Zero socket dependency for business state mutations; all mutations occur via idempotent HTTPS REST transactions.
-
-### 2.2 React Web Dashboard (`client/`)
-- **Stack**: React 18, Vite 5, Tailwind CSS, Lucide React, and React Router DOM.
-- **Target Audience**: OB/GYN clinicians, nurses, and maternal health clinic staff.
-- **Capabilities**: Real-time consultation audio review modal, 30-second AI clinical brief cards, interactive vitals flowsheets, lab report triage queues, and appointment magic-link invites.
-
-### 2.3 Mobile Companion App (`mobile/`)
-- **Stack**: Flutter 3.22+ (Android-first).
-- **Target Audience**: Expectant mothers across all trimesters.
-- **Capabilities**: Guided 4-step weekly milestone wizards, 30-second quick pulse check-ins, ambient consultation audio recording with pause detection, digitized lab report uploads, and anonymous peer support.
-
-### 2.4 Document OCR Microservice (`PaddleOCRFastAPI/`)
-- **Stack**: Python 3.12, FastAPI, PaddleOCR v4, `pdfplumber`, `PyMuPDF`.
-- **Function**: Ingests uploaded physical lab photos and PDFs, strips visual noise, parses tabular data, and extracts quantitative biochemical metrics.
-
-### 2.5 Local Speech-to-Text Microservice (`whisper-service/`)
-- **Stack**: Python 3.12, FastAPI, `faster-whisper`, CUDA hardware acceleration.
-- **Function**: Transcribes streamed consultation audio chunks locally on port `8001` with zero data leaving the clinic boundary.
+### Quick Jargon Decoder (for Beginners)
+- **REST API / Express (`server/`):** The "middleman" server that checks who you are, runs business rules, encrypts files, and reads/writes Supabase.
+- **Socket.IO:** Sends live updates **from server to browser/phone only** (for example, "recording started" or "draft is ready"). Every actual action (saving, uploading, ending a visit) is a normal HTTP request so nothing breaks if the socket drops.
+- **RLS (Row-Level Security):** Rules inside PostgreSQL that make sure a patient can only see their own data and a doctor can only see their own patients.
+- **OCR (Optical Character Recognition):** Turning pictures or scanned PDFs of lab reports into readable text and numbers.
+- **STT (Speech-to-Text):** Turning recorded voice audio into written text.
+- **Envelope Encryption:** Locking each file with its own random AES-256-GCM key, then locking *that* key with a server RSA-4096 keypair before saving the file to Supabase Storage.
+- **Loopback (`127.0.0.1`):** A private network address only reachable from the same computer—never exposed to the internet.
 
 ---
 
-## 3. Data Flow Pipelines
+## 2. Why Everything Runs in a Single Node.js Process
 
-### 3.1 AI-Powered Prenatal Check-In & Pre-Visit Brief Pipeline
+Older versions of this repo documented running the Community feature as **4 separate Node processes/terminals** (API + Identity + Safety + Jobs worker).
+
+In the current version, **`server/src/app.js`** uses **`server/src/community/communitySupervisor.js`** to run everything inside **one Node.js process** (`COMMUNITY_AUTO_START_SERVICES=true` by default):
+- Main public API on port `4000`
+- Internal Identity listener on `127.0.0.1:4101` (translates a Supabase user ID into an anonymous community proof)
+- Internal Safety listener on `127.0.0.1:4102` (redacts contact info and screens posts before saving)
+- Periodic background sweeper (publishes delayed posts and sends optional notifications)
+
+**Even in single-Node mode**, Community keeps strict database isolation:
+- `server/src/community/database.js` calls the installed `psql` CLI using 3–4 **least-privilege Postgres login roles** (`medbrief_api_login`, `medbrief_identity_login`, `medbrief_safety_login`, and optional `medbrief_jobs_login`) created from `supabase/community_roles_setup.sql`.
+- Before every query, it checks that `log_statement = 'none'` and `log_min_error_statement = 'panic'` so anonymous post text never ends up in database logs.
+- In local development, startup scripts (`start-all.*`) pass **`COMMUNITY_LLM_BYPASS=true`**, which skips the AI model while keeping regex contact removal and keyword safety rules active.
+
+---
+
+## 3. How the Main Workflows Work
+
+### 3.1 Lab Report Upload & OCR Pipeline
+
+```mermaid
+flowchart LR
+    Upload["User uploads PDF / JPG / PNG"] --> API["Express API\n(POST /api/lab-reports/upload)"]
+    API --> Encrypt["Encrypt & save to private\n`lab-reports` bucket"]
+    API --> OCR["PaddleOCRFastAPI (:8000)\n/document/process"]
+    OCR --> Digital{"Digital PDF?"}
+    Digital -->|Yes| PDF["pdfplumber / PyMuPDF\n(fast text & table extraction)"]
+    Digital -->|No / Scanned| Paddle["PaddleOCR 3.7\nPP-OCRv6_small_det + _rec\n(+ PP-LCNet_x1_0_doc_ori)"]
+    PDF & Paddle --> Std["Standardize test names\n(e.g. Hb -> hemoglobin)"]
+    Std --> Flag["Low confidence or unmatched?\nFlag `needs_review` for doctor"]
+```
+
+- If a report's printed name doesn't match the patient's account name (or can't be read on a scan), the API stops with `409` and asks the uploader to confirm before saving.
+- If the OCR service is offline, the file is still safely stored with `ocr_status = failed` so a doctor can review it manually.
+
+### 3.2 Dual-Device Consultation Audio & Draft Notes
 
 ```mermaid
 sequenceDiagram
-    autonumber
-    actor Mother as Expectant Mother (Mobile)
-    participant API as Node.js API (Port 4000)
-    participant DB as PostgreSQL (Supabase)
-    participant AI as Synthesis Engine (Gemini / Fallback)
-    actor Doctor as Clinician (Web Dashboard)
+    actor Doctor as Doctor (Web)
+    actor Patient as Patient (Android)
+    participant API as Node API (:4000)
+    participant Store as Supabase Storage (consult-audio)
+    participant STT as Whisper (:8001) / Sarvam
+    participant LLM as Ollama (qwen3:8b) / Gemini
 
-    Mother->>API: Submits Weekly Review / Quick Pulse / Concern
-    API->>DB: Stores Check-In Answers (RLS: patient-only)
-    Note over API,DB: Immediate Emergency Intercept checks for severe symptoms
-
-    Doctor->>API: Views Patient Dashboard for Upcoming Visit
-    API->>DB: Queries all Check-Ins within Appointment Interval
-    API->>AI: Synthesizes Interval Trajectory, Flags & Talking Points
-    alt Gemini API Available
-        AI-->>API: Returns Structured JSON Brief (Priority: Red/Amber/Green)
-    else Offline / Rate-Limited
-        AI-->>API: Deterministic Rule Engine synthesizes Brief offline
+    Doctor->>API: Create consult room (gets 6-digit code)
+    Patient->>API: Join room with code
+    Doctor->>API: Start recording
+    par Both devices upload 15-25s chunks
+        Doctor->>API: POST audio chunk (retriable / idempotent)
+        Patient->>API: POST audio chunk (retriable / idempotent)
     end
-    API->>DB: Caches AI Summary in visit_ai_summaries
-    API-->>Doctor: Renders 30-Second Pre-Visit Brief Card
+    API->>Store: Encrypt & store chunks (never on local disk)
+    Doctor->>API: End consultation
+    API->>STT: Transcribe chunks (default: local Whisper)
+    API->>API: Merge timelines, remove duplicates & crosstalk
+    API->>LLM: Draft structured notes (default: Ollama qwen3:8b)
+    API-->>Doctor: Show editable draft for review & approval
 ```
+
+### 3.3 Prenatal Check-In & Pre-Visit Brief
+
+1. Patient submits a check-in (weekly milestone review, 30-second quick pulse, or ad-hoc concern) from the app.
+2. Emergency keywords immediately trigger a safety screen telling the patient to contact emergency care / clinic support.
+3. Before the next visit, the backend summarizes the interval into a short brief (Red / Amber / Green priority flag).
+4. **AI provider note:** `server/src/services/checkinAi.service.js` currently supports **Gemini (`gemini-flash-lite-latest`) + deterministic rule-based fallback only**. **Ollama/local LLM is not wired for check-in briefs yet.** When `GEMINI_API_KEY` is not set, the rule-based fallback runs automatically.
 
 ---
 
-### 3.2 Ambient Dual-Device Consultation Audio Pipeline
+## 4. AI & Speech-to-Text Providers (Local-First)
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor Doctor as Doctor Device (Web)
-    actor Mother as Patient Device (Mobile)
-    participant API as Audio Orchestrator (Port 4000)
-    participant Redis as Redis Cache (Port 6379)
-    participant STT as Whisper / Sarvam STT
-    participant DB as Supabase DB & Storage
+| Subsystem | Config File | Default (Local) | Optional Cloud Switch |
+|---|---|---|---|
+| **Consultation STT** | `server/src/config/consultAudio.config.js` | `local` (Whisper `:8001`) | `sarvam` or `fake` |
+| **Notes Drafting** | `server/src/config/consultAudio.config.js` | `local` (Ollama `qwen3:8b`) | `gemini` (`gemini-flash-lite-latest`) or `fake` |
+| **Patient Similarity** | `server/src/config/patientSimilarity.config.js` | `local` (Ollama `qwen3:8b`) | `gemini` (`gemini-flash-lite-latest`) or `fake` |
+| **In-App Assistant** | `server/src/config/assistant.config.js` | `ollama` (`gemma4:e4b`) | `gemini` (`gemini-flash-lite-latest`) or `fake` |
+| **Community Moderation** | `server/src/config/community.config.js` | `ollama` (`COMMUNITY_LLM_BYPASS=true` in dev scripts) | `gemini` (`gemini-flash-lite-latest`) |
+| **Prenatal Check-In Brief** | `server/src/config/checkin.config.js` | Rule-based fallback (**no Ollama yet**) | `GEMINI_API_KEY` (`gemini-flash-lite-latest`) |
 
-    Doctor->>API: Initiates Consult Room (POST /api/consults)
-    Mother->>API: Joins Room via 6-Digit Code
-    Doctor->>API: Starts Recording State ('recording')
-    
-    par Doctor Audio Streaming
-        Doctor->>API: HTTPS POST /chunks (15-25s chunks, WebM/Opus)
-    and Patient Audio Streaming
-        Mother->>API: HTTPS POST /chunks (15-25s chunks, AAC/WAV)
-    end
-
-    API->>Redis: Temporarily buffers chunks with sequence IDs
-    API->>DB: Archives raw chunk to encrypted Supabase private bucket
-    
-    Doctor->>API: Concludes Consultation (POST /session/end)
-    API->>API: Resolves dropped chunk gaps & aligns timelines
-    API->>STT: Transcribes audio chunks (local Whisper or Sarvam)
-    STT-->>API: Returns aligned transcript segments
-    API->>API: Gemini drafts SOAP Clinical Notes (Subjective, Objective, Assessment, Plan)
-    API-->>Doctor: Presents Editable Draft in Doctor Review Modal
-    Doctor->>API: Approves & signs notes (State: 'draft_approved')
-```
+All tunable numbers (chunk durations, thresholds, timeouts, concurrency) live in `server/src/config/*.config.js` rather than hardcoded inside route/service code.
 
 ---
 
-## 4. Database Schema & Security Models
+## 5. Supabase Database & Storage Overview
 
-### 4.1 Key Table Entities
+### Schemas
+- **`public`** — core care tables: `profiles`, `clinician_details`, `patient_details`, `appointments`, `appointment_invites`, `lab_reports`, `lab_report_metrics`, `appointment_lab_reports`, `metric_dictionary`, `vitals_logs`, `patient_device_metrics`, `patient_checkin_sessions`, `visit_ai_summaries`, `consult_sessions`, `audio_chunks`, `segments`, `transcription_jobs`, `consult_drafts`, `prescriptions`, `medication_*`, `pregnancy_*`, and checklists/templates.
+- **`community`** — public anonymous posts, comments, tags, and member handles.
+- **`community_private`** — moderation queue, screening results, care threads, jobs, consent records, and rules settings.
+- **`identity_private`** — isolated mapping between Supabase Auth user IDs and anonymous community IDs (inaccessible to normal API/clinician roles).
 
-```text
-┌─────────────────────────────────┐       ┌─────────────────────────────────┐
-│            profiles             │       │          appointments           │
-├─────────────────────────────────┤       ├─────────────────────────────────┤
-│ id (UUID, PK)                   │◄──────┤ patient_id (UUID, FK)           │
-│ role (clinician | patient)      │       │ clinician_id (UUID, FK)         │
-│ email, full_name, phone         │       │ scheduled_at, status            │
-│ is_verified (clinicians)        │       │ room_code, invite_token         │
-└─────────────────────────────────┘       └────────────────┬────────────────┘
-                 │                                         │
-                 │ 1:N                                     │ 1:N
-                 ▼                                         ▼
-┌─────────────────────────────────┐       ┌─────────────────────────────────┐
-│    patient_checkin_sessions     │       │        consult_sessions         │
-├─────────────────────────────────┤       ├─────────────────────────────────┤
-│ id (UUID, PK)                   │       │ id (UUID, PK)                   │
-│ patient_id (UUID, FK)           │       │ appointment_id (UUID, FK)       │
-│ cadence_tier (weekly/pulse/etc) │       │ state (recording/draft_ready)   │
-│ comfort_rating (1 to 5)         │       │ doctor_device_id                │
-│ answers (JSONB)                 │       │ patient_device_id               │
-└─────────────────────────────────┘       └────────────────┬────────────────┘
-                                                           │
-                                                           │ 1:N
-                                                           ▼
-                                          ┌─────────────────────────────────┐
-                                          │          audio_chunks           │
-                                          ├─────────────────────────────────┤
-                                          │ id (UUID, PK)                   │
-                                          │ session_id (UUID, FK)           │
-                                          │ device_type (doctor | patient)  │
-                                          │ sequence_number (INT)           │
-                                          │ storage_path, duration_ms       │
-                                          │ checksum_sha256                 │
-                                          └─────────────────────────────────┘
-```
+### Storage Buckets (All Private)
+| Bucket | Contents | Created by |
+|---|---|---|
+| `lab-reports` | Encrypted patient lab PDFs and photos | `20260924000000_reports_sharing_and_profiles.sql` |
+| `prescriptions` | Encrypted prescription uploads | `20260924000000_reports_sharing_and_profiles.sql` |
+| `consult-audio` | Encrypted consultation audio chunks | `20261105000000_oss_storage_and_rls_fixes.sql` |
 
 ---
 
-## 5. Security, Cryptography & Clinical Safeguards
+## 6. Security & Privacy Layers
 
-### 5.1 Row-Level Security (RLS)
-Every PostgreSQL table enforces strict RLS policies:
-- Patients can only query and mutate their own records (`auth.uid() = patient_id`).
-- Clinicians can only access records of patients explicitly linked to their appointments or care team.
-- Anonymous identity mappings in community peer support are completely inaccessible to clinical roles.
-
-### 5.2 Storage Envelope Encryption
-All audio files and digitized medical reports stored in Supabase private storage are protected with **Envelope Encryption**:
-- **Data Encryption Key (DEK)**: Randomly generated AES-256-GCM symmetric key per file.
-- **Key Encryption Key (KEK)**: Server-side RSA-4096 keypair (`STORAGE_ENCRYPTION_RSA_PUBLIC_KEY` and `STORAGE_ENCRYPTION_RSA_PRIVATE_KEY`).
-- Encrypted payloads are stored alongside their initialization vector (IV) and authentication tag.
-
-### 5.3 Zero-Knowledge Community Isolation
-The peer support community decouples medical records from community conversations:
-1. **Layer 1**: Supabase Auth ID (`auth.users.id`).
-2. **Layer 2**: Randomly generated server-side community pseudonym.
-3. **Layer 3**: User-chosen public handle.
-Identity reveal is only possible through formal multi-party audit procedures.
+1. **Row-Level Security (RLS):** Enabled across `public`, `community`, `community_private`, and `identity_private` tables (including `public.appointment_lab_reports` in `20261105000000_oss_storage_and_rls_fixes.sql`).
+2. **Envelope Encryption:** Every uploaded lab report, prescription, and audio chunk is encrypted with **AES-256-GCM** using a per-file key wrapped by the server's **RSA-4096** keypair (`STORAGE_ENCRYPTION_RSA_PUBLIC_KEY` / `PRIVATE_KEY`).
+3. **HMAC-Signed Proxy URLs:** Private files are never given public URLs. The backend generates short-lived signed links pointing to `/api/storage/file`, verifies the signature, decrypts in memory, and streams bytes to authorized callers.
+4. **Zero-PHI Logging:** Server logs record IDs, counts, timings, and status codes only—never names, audio, transcript text, or medical values.
+5. **No Firebase Keys in Repo:** Android Firebase config (`google-services.json`) is excluded from Git; push notifications are optional.
+6. **Never Diagnoses:** Prompts and UI copy enforce flagging and prioritization only, leaving all clinical decisions to human doctors.

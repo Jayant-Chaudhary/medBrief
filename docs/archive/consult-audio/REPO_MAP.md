@@ -6,28 +6,28 @@ This document maps the architectural patterns, database schemas, API structures,
 
 ## 1. Backend Structure (Node.js / Express)
 
-- **Entry Point:** [server/src/app.js](file:///home/jayant/Code/health-on/health-on-project/server/src/app.js)
+- **Entry Point:** [server/src/app.js](../../../server/src/app.js)
   - Uses Express 4 with middleware for JSON bodies (`5mb` default limit, `64kb` for community routes), URL-encoded parsing, cookies, CORS, request IDs (`X-Request-Id`), and global error handling.
   - Server listens on port configured via `PORT` (default: 4000).
-- **Environment & Config:** [server/src/config/env.js](file:///home/jayant/Code/health-on/health-on-project/server/src/config/env.js)
+- **Environment & Config:** [server/src/config/env.js](../../../server/src/config/env.js)
   - Validates required environment variables: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `CLIENT_APP_URL`, `OCR_SERVICE_URL`, `OCR_CONFIDENCE_REVIEW_THRESHOLD`.
   - Config object exports values with typed parsing and sensible fallbacks.
-- **Logging & Privacy:** [server/src/utils/logger.js](file:///home/jayant/Code/health-on/health-on-project/server/src/utils/logger.js)
+- **Logging & Privacy:** [server/src/utils/logger.js](../../../server/src/utils/logger.js)
   - Leveled logger (`debug`, `info`, `warn`, `error`).
   - Strict regex-based redaction (`/authorization|password|token|secret|cookie|api[-_]?key|service[-_]?role/i`).
   - Structured metadata serialization and request ID tracing.
-- **Routing Organization:** [server/src/routes/](file:///home/jayant/Code/health-on/health-on-project/server/src/routes)
+- **Routing Organization:** [server/src/routes/](../../../server/src/routes)
   - Organized modularly: `auth.routes.js`, `appointments.routes.js`, `labReports.routes.js`, `vitals.routes.js`, `postVisit.routes.js`, `checklist.routes.js`, etc.
-  - Each route file defines an Express Router attached to controllers in [server/src/controllers/](file:///home/jayant/Code/health-on/health-on-project/server/src/controllers).
+  - Each route file defines an Express Router attached to controllers in [server/src/controllers/](../../../server/src/controllers).
 - **Authentication & Authorization Middleware:**
-  - [server/src/middleware/authGuard.js](file:///home/jayant/Code/health-on/health-on-project/server/src/middleware/authGuard.js): Validates Supabase JWT from `Authorization: Bearer <token>`, fetches user profile and clinician verification status, and sets `req.user = { id, email, role, fullName, isVerified }`.
-  - [server/src/middleware/roleGuard.js](file:///home/jayant/Code/health-on/health-on-project/server/src/middleware/roleGuard.js): Enforces required roles (`clinician`, `patient`, `receptionist`).
+  - [server/src/middleware/authGuard.js](../../../server/src/middleware/authGuard.js): Validates Supabase JWT from `Authorization: Bearer <token>`, fetches user profile and clinician verification status, and sets `req.user = { id, email, role, fullName, isVerified }`.
+  - [server/src/middleware/roleGuard.js](../../../server/src/middleware/roleGuard.js): Enforces required roles (`clinician`, `patient`, `receptionist`).
 
 ---
 
 ## 2. Database & Migrations (Supabase PostgreSQL)
 
-- **Migration Tool:** Timestamp-ordered SQL files in [supabase/migrations/](file:///home/jayant/Code/health-on/health-on-project/supabase/migrations), managed by Supabase CLI (`supabase db push` / `supabase migration up`).
+- **Migration Tool:** Timestamp-ordered SQL files in [supabase/migrations/](../../../supabase/migrations), managed by Supabase CLI (`supabase db push` / `supabase migration up`).
 - **Row Level Security (RLS):** Enabled by default on every table. The backend interacts through `supabaseAdminClient.js` using the Supabase Service Role Key to bypass RLS when performing trusted system orchestration, while direct client interactions abide by table policies.
 - **Core Entities & Tables:**
   - `profiles`: `id` (references `auth.users`), `role` (`patient`, `clinician`, `receptionist`), `full_name`, `phone`, `created_at`.
@@ -52,7 +52,7 @@ This document maps the architectural patterns, database schemas, API structures,
 
 ## 4. Test Runner & Linting
 
-- **Test Framework:** Jest v30 configured in [server/jest.config.js](file:///home/jayant/Code/health-on/health-on-project/server/jest.config.js).
+- **Test Framework:** Jest v30 configured in [server/jest.config.js](../../../server/jest.config.js).
 - **Execution:**
   - Unit/integration: `npm test` runs `**/tests/**/*.test.js`.
   - End-to-end: `npm run test:e2e` sets `RUN_E2E=true` for `*.e2e.test.js`.
@@ -73,7 +73,7 @@ This document maps the architectural patterns, database schemas, API structures,
 
 ## 6. Frontend: Doctor Dashboard (React)
 
-- **Location:** [client/](file:///home/jayant/Code/health-on/health-on-project/client)
+- **Location:** [client/](../../../client)
 - **Stack:** Vite 5, React 18, React Router v7, Tailwind CSS, Lucide React, Supabase JS.
 - **Structure:**
   - `src/App.jsx`, `src/main.jsx`: Router configuration.
@@ -87,7 +87,7 @@ This document maps the architectural patterns, database schemas, API structures,
 
 ## 7. Mobile App: Patient Companion (Flutter)
 
-- **Location:** [mobile/](file:///home/jayant/Code/health-on/health-on-project/mobile)
+- **Location:** [mobile/](../../../mobile)
 - **Stack:** Flutter SDK >=3.10.0 <4.0.0, `supabase_flutter: ^2.18.3`, `flutter_secure_storage: ^11.2.0`, `http: ^1.6.0`, `firebase_messaging: ^17.0.1`.
 - **Structure:**
   - `lib/main.dart`, `lib/app.dart`: Entry and core routing.

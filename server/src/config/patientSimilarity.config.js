@@ -107,8 +107,8 @@ module.exports = Object.freeze({
   modelVersion: 'hybrid-gower-shrinkage-v2',
 
   // Provider configuration (aligned with consultAudio.config.js)
-  extractorProvider: env.PATIENT_SIMILARITY_PROVIDER || consultConfig.draftModelProvider || 'gemini',
-  geminiModel: env.PATIENT_SIMILARITY_GEMINI_MODEL || consultConfig.geminiDraftModel || 'gemini-3.5-flash-lite',
+  extractorProvider: env.PATIENT_SIMILARITY_PROVIDER || consultConfig.draftModelProvider || 'local',
+  geminiModel: env.PATIENT_SIMILARITY_GEMINI_MODEL || consultConfig.geminiDraftModel || 'gemini-flash-lite-latest',
   geminiEmbeddingModel: env.PATIENT_SIMILARITY_EMBEDDING_MODEL || 'text-embedding-004',
   geminiApiKey: env.GEMINI_API_KEY || consultConfig.geminiApiKey || '',
   localLlmUrl: env.LOCAL_LLM_URL || consultConfig.localLlmUrl || 'http://localhost:11434/api/chat',
