@@ -1,5 +1,6 @@
 const supabaseAdmin = require('../config/supabaseAdminClient');
 const { assertAppointmentAccess, assertRowAccessViaAppointment } = require('../services/access.service');
+const { isOwnedStoragePath } = require('../utils/storagePath');
 const {
   PRESCRIPTIONS_BUCKET,
   createSignedUrl,
@@ -14,6 +15,14 @@ async function saveNotes(req, res, next) {
 
     const access = await assertAppointmentAccess(appointmentId, req.user);
     if (!access.ok) return res.status(access.status).json({ error: access.error });
+
+    const ownerId = access.appointment.patient_id;
+    if (!ownerId) {
+      return res.status(409).json({ error: 'The patient has not accepted their invite yet' });
+    }
+    if (!isOwnedStoragePath(storagePath, ownerId)) {
+      return res.status(403).json({ error: 'storagePath must belong to this appointment patient' });
+    }
 
     const { data, error } = await supabaseAdmin
       .from('consultation_notes')
@@ -44,6 +53,14 @@ async function addPrescription(req, res, next) {
 
     const access = await assertAppointmentAccess(appointmentId, req.user);
     if (!access.ok) return res.status(access.status).json({ error: access.error });
+
+    const ownerId = access.appointment.patient_id;
+    if (!ownerId) {
+      return res.status(409).json({ error: 'The patient has not accepted their invite yet' });
+    }
+    if (!isOwnedStoragePath(storagePath, ownerId)) {
+      return res.status(403).json({ error: 'storagePath must belong to this appointment patient' });
+    }
 
     const { data, error } = await supabaseAdmin
       .from('prescriptions')
@@ -123,6 +140,14 @@ async function addActionItem(req, res, next) {
     const access = await assertAppointmentAccess(appointmentId, req.user);
     if (!access.ok) return res.status(access.status).json({ error: access.error });
 
+    const ownerId = access.appointment.patient_id;
+    if (!ownerId) {
+      return res.status(409).json({ error: 'The patient has not accepted their invite yet' });
+    }
+    if (!isOwnedStoragePath(storagePath, ownerId)) {
+      return res.status(403).json({ error: 'storagePath must belong to this appointment patient' });
+    }
+
     if (!access.appointment.patient_id) {
       return res.status(409).json({ error: 'The patient has not accepted their invite yet' });
     }
@@ -151,6 +176,14 @@ async function getPostVisitSummary(req, res, next) {
 
     const access = await assertAppointmentAccess(appointmentId, req.user);
     if (!access.ok) return res.status(access.status).json({ error: access.error });
+
+    const ownerId = access.appointment.patient_id;
+    if (!ownerId) {
+      return res.status(409).json({ error: 'The patient has not accepted their invite yet' });
+    }
+    if (!isOwnedStoragePath(storagePath, ownerId)) {
+      return res.status(403).json({ error: 'storagePath must belong to this appointment patient' });
+    }
 
     // The summary is the clinician's to publish: a patient sees it once the
     // clinician ends the visit, not half-written notes mid-consultation.
@@ -243,6 +276,14 @@ async function addConsultationItem(req, res, next) {
 
     const access = await assertAppointmentAccess(appointmentId, req.user);
     if (!access.ok) return res.status(access.status).json({ error: access.error });
+
+    const ownerId = access.appointment.patient_id;
+    if (!ownerId) {
+      return res.status(409).json({ error: 'The patient has not accepted their invite yet' });
+    }
+    if (!isOwnedStoragePath(storagePath, ownerId)) {
+      return res.status(403).json({ error: 'storagePath must belong to this appointment patient' });
+    }
 
     const { data, error } = await supabaseAdmin
       .from('consultation_checklist_items')

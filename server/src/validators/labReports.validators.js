@@ -1,4 +1,5 @@
 const { z } = require('zod');
+const { safeStoragePathSchema } = require('../utils/storagePath');
 
 // [x0, y0, x1, y1] as fractions of the page, with a positive area.
 const pageBox = z
@@ -26,7 +27,7 @@ const ocrMetricSchema = z.object({
 // Full payload the server expects at POST /lab-reports.
 const ocrPayloadSchema = z.object({
   appointmentId: z.string().uuid().optional(),
-  storagePath: z.string().min(1),
+  storagePath: safeStoragePathSchema,
   reportDate: z.string().optional(), // ISO date string
   metrics: z.array(ocrMetricSchema).default([]),
   ocrStatus: z.enum(['success', 'partial', 'failed']).default('success'),

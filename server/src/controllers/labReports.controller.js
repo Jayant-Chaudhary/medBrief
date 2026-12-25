@@ -15,6 +15,7 @@ const {
 const { reportNameProblem, NAME_MISMATCH, NAME_UNREADABLE } = require('../services/reportNameCheck.service');
 const { holdExtraction, takeExtraction } = require('../services/pendingExtraction.service');
 const { metricSourceSchema } = require('../validators/labReports.validators');
+const { isOwnedStoragePath } = require('../utils/storagePath');
 const {
   assertAppointmentAccess,
   clinicianHasPatient,
@@ -278,7 +279,9 @@ async function deleteReport(req, res, next) {
     const { error } = await supabaseAdmin.from('lab_reports').delete().eq('id', req.params.reportId);
     if (error) throw error;
 
-    await removeFile(LAB_REPORTS_BUCKET, owned.report.storage_path);
+    if (isOwnedStoragePath(owned.report.storage_path, owned.report.patient_id)) {
+      await removeFile(LAB_REPORTS_BUCKET, owned.report.storage_path);
+    }
 
     res.status(204).send();
   } catch (err) {
@@ -307,7 +310,15 @@ async function assertReportOwnedBy(reportId, user) {
 
 async function ingestReport(req, res, next) {
   try {
+    if (req.user.role !== 'patient') {
+      return res.status(403).json({ error: 'Only patients may ingest lab reports' });
+    }
+
     const { appointmentId, storagePath, reportDate, metrics, ocrStatus } = req.validated;
+
+    if (!isOwnedStoragePath(storagePath, req.user.id)) {
+      return res.status(403).json({ error: 'storagePath must belong to the authenticated patient' });
+    }
 
     if (appointmentId) {
       const access = await assertAppointmentForPatient(appointmentId, req.user.id, req.user);

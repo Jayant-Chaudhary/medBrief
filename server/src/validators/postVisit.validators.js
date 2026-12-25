@@ -1,4 +1,5 @@
 const { z } = require('zod');
+const { safeStoragePathSchema } = require('../utils/storagePath');
 
 // Empty is allowed: clearing the notes box has to save too.
 const saveNotesSchema = z.object({
@@ -6,7 +7,7 @@ const saveNotesSchema = z.object({
 });
 
 const createPrescriptionSchema = z.object({
-  storagePath: z.string().min(1),
+  storagePath: safeStoragePathSchema,
   typedInstructions: z.string().optional(),
 });
 

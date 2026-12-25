@@ -47,7 +47,7 @@ router.use(authGuard);
 router.post('/upload', upload.single('file'), uploadReport);
 
 // A payload an external pipeline already extracted.
-router.post('/', validateBody(ocrPayloadSchema), ingestReport);
+router.post('/', roleGuard('patient'), validateBody(ocrPayloadSchema), ingestReport);
 
 router.get('/', listReportsForPatient);
 router.get('/history', roleGuard('clinician'), listSharedHistory);
