@@ -29,7 +29,7 @@ async function createAppointment(req, res, next) {
     const alreadyTreating = existingPatientId
       ? await clinicianHasPatient(clinicianId, existingPatientId)
       : false;
-    const linkedPatientId = existingPatientId || null;
+    const linkedPatientId = alreadyTreating ? existingPatientId : null;
     const appointmentStatus = linkedPatientId ? 'active' : 'invited';
 
     const { data: appointment, error } = await supabaseAdmin
@@ -143,19 +143,29 @@ async function findPatientIdByEmail(email) {
   return profile?.role === 'patient' ? profile.id : null;
 }
 
+function escapeLike(value) {
+  return String(value).replace(/[\\%_]/g, '\\$&');
+}
+
 async function listAppointments(req, res, next) {
   try {
-    // If a patient is querying appointments, auto-claim any pending invites created for their verified email
+    // If a patient is querying appointments, auto-claim any non-expired pending invites created for their verified email
     if (req.user.role === 'patient' && req.user.email) {
       try {
+        const nowIso = new Date().toISOString();
         const { data: pendingInvites } = await supabaseAdmin
           .from('appointment_invites')
-          .select('id, appointment_id')
-          .ilike('patient_email', req.user.email)
-          .is('used_at', null);
+          .select('id, appointment_id, expires_at')
+          .ilike('patient_email', escapeLike(req.user.email))
+          .is('used_at', null)
+          .gt('expires_at', nowIso);
 
-        if (pendingInvites && pendingInvites.length > 0) {
-          const apptIds = pendingInvites.map((i) => i.appointment_id);
+        const validInvites = (pendingInvites || []).filter(
+          (inv) => !inv.expires_at || new Date(inv.expires_at).getTime() > Date.now()
+        );
+
+        if (validInvites.length > 0) {
+          const apptIds = validInvites.map((i) => i.appointment_id);
           await supabaseAdmin
             .from('appointments')
             .update({ patient_id: req.user.id, status: 'active' })
@@ -164,8 +174,8 @@ async function listAppointments(req, res, next) {
 
           await supabaseAdmin
             .from('appointment_invites')
-            .update({ used_at: new Date().toISOString() })
-            .in('id', pendingInvites.map((i) => i.id));
+            .update({ used_at: nowIso })
+            .in('id', validInvites.map((i) => i.id));
         }
       } catch (claimErr) {
         logger.warn('Failed to auto-claim pending appointment invites for patient', {
