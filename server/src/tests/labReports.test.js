@@ -89,7 +89,7 @@ describe('Lab Reports API', () => {
 
   describe('POST /lab-reports', () => {
     const validPayload = {
-      storagePath: 'labs/report.pdf',
+      storagePath: 'patient-123/report.pdf',
       ocrStatus: 'success',
       metrics: [{ key: 'hb', value: '12', unit: 'g/dL' }]
     };
@@ -679,7 +679,7 @@ describe('value source locations', () => {
     const tshSource = { page: 6, row: [0.058, 0.394, 0.931, 0.405], value: [0.495, 0.394, 0.533, 0.404] };
 
     const response = await post({
-      storagePath: 'labs/report.pdf',
+      storagePath: 'patient-123/report.pdf',
       metrics: [
         { key: 'TSH', value: '0.997', source: tshSource },
         { key: 'Hb', value: '12.2' }, // no location recorded
@@ -695,7 +695,7 @@ describe('value source locations', () => {
   it('keeps the row box when the value box is missing', async () => {
     const chains = tables();
     await post({
-      storagePath: 'labs/report.pdf',
+      storagePath: 'patient-123/report.pdf',
       metrics: [{ key: 'TSH', value: '0.997', source: { page: 1, row: [0.1, 0.2, 0.9, 0.25], value: null } }, { key: 'Hb', value: '12' }],
     });
     const [tsh] = chains.lab_report_metrics[0].insert.mock.calls[0][0];
@@ -708,7 +708,7 @@ describe('value source locations', () => {
     ['on page 0', { page: 0, row: [0.1, 0.2, 0.9, 0.25] }],
   ])('rejects a location %s', async (_label, source) => {
     tables();
-    const response = await post({ storagePath: 'labs/report.pdf', metrics: [{ key: 'TSH', value: '1', source }] });
+    const response = await post({ storagePath: 'patient-123/report.pdf', metrics: [{ key: 'TSH', value: '1', source }] });
     expect(response.status).toBe(400);
   });
 });
