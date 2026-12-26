@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { request } from '../../services/apiClient';
+import { detectPii } from '../../utils/piiGuard';
 import { createCommunityApi } from './communityApi.js';
 import { loadCaseThread, loadCommunityWorkspace, mergeMessages } from './communityData.js';
 
@@ -62,6 +63,8 @@ export default function CommunityWorkspace() {
   const [threadLoading, setThreadLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const expiry = useRef(null);
+  const reasonPii = detectPii(reason);
+  const draftPii = detectPii(draft);
   const scrollPosition = useRef(0);
   const threadRequest = useRef(0);
   const loadRequest = useRef(0);
@@ -352,6 +355,11 @@ export default function CommunityWorkspace() {
                         placeholder="Describe the reason without identifying details."
                       />
                     </label>
+                    {reasonPii.hasPii && (
+                      <p role="status" className="rounded-lg bg-amber-100 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-900/50 p-2.5 text-xs text-amber-900 dark:text-amber-200">
+                        Privacy warning: Possible {reasonPii.types.join(' and ')} detected. Remove identifying details to protect anonymity.
+                      </p>
+                    )}
                     <label className="block text-ink-2">
                       If using the clinic's single-approver policy, explain why a second approver is unavailable
                       <textarea
@@ -417,6 +425,11 @@ export default function CommunityWorkspace() {
                           onChange={(event) => setDraft(event.target.value)}
                           placeholder="Write a private message"
                         />
+                        {draftPii.hasPii && (
+                          <p role="status" className="rounded-lg bg-amber-100 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-900/50 p-2.5 text-xs text-amber-900 dark:text-amber-200">
+                            Privacy warning: Possible {draftPii.types.join(' and ')} detected. Avoid sharing personal contact details unless necessary.
+                          </p>
+                        )}
                         <button className={button} disabled={busy || !draft.trim()} aria-busy={busy || undefined} onClick={() => run(sendMessage)}>
                           Send private message
                         </button>
