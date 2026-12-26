@@ -150,10 +150,18 @@ export async function fetchPatientDashboard(patientId, appointmentId) {
 export async function fetchMetricTrend(standardKey, patientId) {
   const rows = await request(`/api/lab-reports/trend/${standardKey}?patientId=${patientId}`);
 
-  return rows.map((row) => ({
-    date: row.lab_reports?.report_date ?? row.created_at,
-    value: Number(row.reviewed_value ?? row.parsed_value),
-  }));
+  return (rows || []).reduce((series, row) => {
+    if (row?.needs_review) return series;
+    const raw = row?.reviewed_value ?? row?.parsed_value;
+    if (raw == null || (typeof raw === 'string' && raw.trim() === '')) return series;
+    const value = Number(raw);
+    if (!Number.isFinite(value)) return series;
+    series.push({
+      date: row.lab_reports?.report_date ?? row.created_at,
+      value,
+    });
+    return series;
+  }, []);
 }
 
 export async function saveConsultancyNotes(appointmentId, notesText) {

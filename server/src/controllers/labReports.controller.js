@@ -446,10 +446,12 @@ async function getMetricTrend(req, res, next) {
     let query = supabaseAdmin
       .from('lab_report_metrics')
       .select(
-        'parsed_value, reviewed_value, unit_standard, created_at, lab_reports!inner ( patient_id, uploaded_at, report_date )'
+        'parsed_value, reviewed_value, unit_standard, needs_review, created_at, lab_reports!inner ( patient_id, uploaded_at, report_date )'
       )
       .eq('standard_key', standardKey)
       .eq('lab_reports.patient_id', patientId)
+      .eq('needs_review', false)
+      .or('reviewed_value.not.is.null,parsed_value.not.is.null')
       .order('created_at', { ascending: true });
 
     // A clinician's history is built only from reports shared with them.
@@ -463,7 +465,14 @@ async function getMetricTrend(req, res, next) {
 
     if (error) throw error;
 
-    res.json(data);
+    const verifiedNumeric = (data || []).filter((row) => {
+      if (row.needs_review === true) return false;
+      const value = row.reviewed_value ?? row.parsed_value;
+      if (value == null || (typeof value === 'string' && value.trim() === '')) return false;
+      return Number.isFinite(Number(value));
+    });
+
+    res.json(verifiedNumeric);
   } catch (err) {
     next(err);
   }
