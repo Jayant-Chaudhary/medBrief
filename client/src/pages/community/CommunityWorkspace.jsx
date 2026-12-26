@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { request } from '../../services/apiClient';
+import { detectPii } from '../../utils/piiGuard';
 
 const pendingKeys = new Map();
 const api = async (path, body) => {
@@ -17,6 +18,8 @@ export default function CommunityWorkspace() {
   const [draft, setDraft] = useState(''), [reason, setReason] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false), [contact, setContact] = useState(null);
   const [reviewContext,setReviewContext]=useState(null), [singleReason,setSingleReason]=useState('');
   const expiry = useRef(null);
+  const reasonPii = detectPii(reason);
+  const draftPii = detectPii(draft);
   async function run(task) { setBusy(true); setError(''); try { await task(); } catch { setError('The request could not be completed. Check your access or try again.'); } finally { setBusy(false); } }
   async function load() {
     const me = await api('/me'); setMember(me);
@@ -61,6 +64,7 @@ export default function CommunityWorkspace() {
         {reveals.map(r => <div key={r.id} className="rounded-xl bg-surface border border-line p-3 space-y-2"><button className={button} disabled={busy} onClick={()=>run(async()=>setReviewContext(await request('/api/community/professional/reveals/context',{method:'POST',body:{id:r.id}})))}>Review request context</button><p className="text-body-sm text-ink-2">{r.tier}; {r.responded ? 'response received—reassess' : 'no response recorded'}</p><div className="flex gap-2"><button className={button} disabled={busy || !reason.trim()} onClick={() => run(() => decision(r.id,'approve'))}>Approve</button><button className={button} disabled={busy || !reason.trim()} onClick={() => run(() => decision(r.id,'deny'))}>Deny</button></div></div>)}
       </aside><section className="space-y-4 md:col-span-2">
         <label className="block text-ink-2">Written decision / outreach reason<textarea className="mt-1 block w-full rounded-lg border border-line bg-surface p-3 text-ink placeholder-ink-3" value={reason} maxLength={2000} onChange={e=>setReason(e.target.value)} placeholder="Describe the reason without identifying details." /></label>
+        {reasonPii.hasPii && <p role="status" className="rounded-lg bg-amber-100 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-900/50 p-2.5 text-xs text-amber-900 dark:text-amber-200">Privacy warning: Possible {reasonPii.types.join(' and ')} detected. Remove identifying details to protect anonymity.</p>}
         <label className="block text-ink-2">If using the clinic's single-approver policy, explain why a second approver is unavailable<textarea className="mt-1 block w-full rounded-lg border border-line bg-surface p-3 text-ink placeholder-ink-3" value={singleReason} onChange={e=>setSingleReason(e.target.value)} maxLength={2000} /></label>
         {reviewContext && <aside className="rounded-xl border border-line bg-surface p-4 space-y-1"><h2 className="font-semibold text-ink">Assigned reveal review</h2><p className="text-sm text-ink-3">{reviewContext.tier} · {reviewContext.respondedAt ? 'Response received; reassessment required' : 'No response recorded'}</p><p className="whitespace-pre-wrap text-ink">{reviewContext.content}</p>{reviewContext.assessment.map((reason,i)=><p key={i} className="text-body-sm text-ink-2">{reason}</p>)}</aside>}
         {selected ? <>
@@ -69,6 +73,7 @@ export default function CommunityWorkspace() {
           <div className="space-y-3">{messages.map(m => <article key={m.id} className="rounded-xl bg-surface border border-line p-4"><strong>{m.senderType === 'system' ? 'Care team' : m.username}</strong><p className="whitespace-pre-wrap text-ink mt-1">{m.body}</p></article>)}</div>
           {messages.length >= 50 && <button className={button} onClick={() => run(async()=>setMessages([...messages,...await api(`/care/threads/${selected.threadId}/messages?before=${messages.at(-1).id}`)]))}>More messages</button>}
           <textarea className="w-full rounded-lg border border-line bg-surface p-3 text-ink placeholder-ink-3" value={draft} maxLength={10000} onChange={e=>setDraft(e.target.value)} placeholder="Write a private message" />
+            {draftPii.hasPii && <p role="status" className="rounded-lg bg-amber-100 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-900/50 p-2.5 text-xs text-amber-900 dark:text-amber-200">Privacy warning: Possible {draftPii.types.join(' and ')} detected. Avoid sharing personal contact details unless necessary.</p>}
           <button className={button} disabled={busy || !draft.trim()} onClick={() => run(async () => { await api('/care/messages',{id:selected.threadId,body:draft}); setDraft(''); await open(selected); })}>Send private message</button>
           <div className="flex flex-wrap gap-2"><button className={button} disabled={busy || !reason.trim()} onClick={() => run(async () => { await api('/professional/assess_case',{id:selected.id,eligible:true,reason}); await load(); })}>Record assessment: reveal review may be needed</button><button className={button} disabled={busy || !reason.trim()} onClick={() => run(async () => { await api('/professional/assess_case',{id:selected.id,eligible:false,reason}); await load(); })}>Keep identity protected</button><button className={button} disabled={busy || !reason.trim()} onClick={() => run(async () => { await api('/professional/close_case',{id:selected.id,reason}); setSelected(null); setContact(null); await load(); })}>Close case with reason</button></div>
           {selected.revealRequestId && <button className={button} disabled={busy} onClick={() => run(async () => { const data=await request('/api/community/professional/reveals/contact',{method:'POST',body:{id:selected.revealRequestId}}); setContact(data); clearTimeout(expiry.current); expiry.current=setTimeout(()=>setContact(null),Math.max(0,new Date(data.expiresAt).getTime()-Date.now())); })}>View approved contact details</button>}
