@@ -16,6 +16,8 @@ const { resolvePatient } = require('./resolvers/patients');
 const { isGrounded } = require('./agent/actions');
 const config = require('../../config/assistant.config');
 
+const TRACK_STATUSES = ['pending', 'in_progress', 'awaiting_confirm', 'done', 'failed', 'skipped'];
+
 const EXPLICIT_MEMORY_VALUE_REF = /\b(same\s+(?:notes?|text|words?|value|dose|prescription|instructions?|advice|as\s+before)|repeat\s+that|do\s+the\s+same|finish\s+what\s+failed|retry\s+what\s+failed|what\s+failed)\b/i;
 
 const ASKS_WHICH_PATIENT = /^(?:which|who|what)\s+(?:patient|person)\s+(?:was\s+that|was\s+it|did\s+we\s+(?:just\s+)?(?:see|open|work\s+on)|is\s+this)\s*\??$/i;
@@ -89,12 +91,23 @@ function sanitizeMemory(rawMemory = [], patients = [], { now = Date.now(), setti
         })).filter((c) => c.text)
       : [];
 
+    const track = item.track && typeof item.track === 'object' && Array.isArray(item.track.stepStatuses)
+      ? {
+          trackId: String(item.track.trackId || '').slice(0, 80),
+          currentStepIndex: Number.isInteger(item.track.currentStepIndex) ? item.track.currentStepIndex : 0,
+          stepStatuses: item.track.stepStatuses.slice(0, 8).map((status) => TRACK_STATUSES.includes(status) ? status : 'pending'),
+          lastConfirmedRoute: item.track.lastConfirmedRoute ? String(item.track.lastConfirmedRoute).slice(0, 160) : null,
+          ...(typeof item.track.updatedAt === 'number' ? { updatedAt: item.track.updatedAt } : {}),
+        }
+      : null;
+
     valid.push({
       message,
       patient: verifiedPatient,
       record,
       page,
       checklist,
+      ...(track && { track }),
       ...(typeof item.at === 'number' ? { at: item.at } : {}),
     });
   }
@@ -117,7 +130,10 @@ function formatMemoryForPrompt(memory = []) {
     const items = entry.checklist?.length
       ? ` -> ${entry.checklist.map((c) => `[${c.done ? '✓' : '✗'}] ${c.text}${c.reason ? ` (${c.reason})` : ''}`).join('; ')}`
       : '';
-    return `${idx + 1}. "${entry.message}"${who}${where}${items}`;
+    const track = entry.track?.stepStatuses?.length
+      ? ` [track: ${Math.min(entry.track.currentStepIndex + 1, entry.track.stepStatuses.length)}/${entry.track.stepStatuses.length} ${entry.track.stepStatuses.join(',')}]`
+      : '';
+    return `${idx + 1}. "${entry.message}"${who}${where}${items}${track}`;
   });
   return `Earlier in this session:\n${lines.join('\n')}`;
 }

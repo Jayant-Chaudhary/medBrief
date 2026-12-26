@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { runPlan } from '../components/assistant/planRunner';
+import { runPlan, runPlanTracked } from '../components/assistant/planRunner';
 
 // A fake page: controls held in a plain object, a submit that records calls. Synthetic data only.
 function fakePage({ available = true, submitOk = true } = {}) {
@@ -186,5 +186,72 @@ describe('runPlan', () => {
     const deps = { ...io(page), pause: async () => { stop = true; }, stopped: () => stop };
     expect(await runPlan([{ path: '/clinician/schedule', label: 'Schedule' }, fillStep], deps)).toBe('stopped');
     expect(page.actions.fill).not.toHaveBeenCalled();
+  });
+});
+
+describe('runPlanTracked', () => {
+  it('keeps an explicit cursor and marks every completed step', async () => {
+    const deps = io(fakePage());
+    const plan = [
+      { path: '/clinician/schedule', label: 'Schedule' },
+      { path: '/clinician/patients', label: 'Patients' },
+    ];
+    const { outcome, track } = await runPlanTracked(plan, deps);
+    expect(outcome).toBe('done');
+    expect(track.stepStatuses).toEqual(['done', 'done']);
+    expect(track.currentStepIndex).toBe(2);
+    expect(deps.navigate.mock.calls.map((call) => call[0])).toEqual(['/clinician/schedule', '/clinician/patients']);
+  });
+
+  it('stops at the failed step and retries only from that step', async () => {
+    const plan = [
+      { path: '/clinician/schedule', label: 'Schedule' },
+      { path: '/clinician/patients', label: 'Patients' },
+      { path: '/clinician/appointments/new', label: 'New appointment' },
+    ];
+    let arrivals = 0;
+    const firstDeps = { ...io(fakePage()), arrive: async () => { arrivals += 1; return arrivals < 2; } };
+    const first = await runPlanTracked(plan, firstDeps);
+    expect(first.outcome).toBe('failed');
+    expect(first.stepIndex).toBe(1);
+    expect(first.track.stepStatuses).toEqual(['done', 'failed', 'pending']);
+    expect(first.track.currentStepIndex).toBe(1);
+
+    const retryDeps = { ...io(fakePage()), arrive: async () => true };
+    const retry = await runPlanTracked(plan, retryDeps, { track: first.track });
+    expect(retry.outcome).toBe('done');
+    expect(retry.track.stepStatuses).toEqual(['done', 'done', 'done']);
+    expect(retryDeps.navigate.mock.calls.map((call) => call[0])).toEqual(['/clinician/patients', '/clinician/appointments/new']);
+  });
+
+  it('keeps a cancelled confirmation awaiting_confirm and re-prompts on retry', async () => {
+    const page = fakePage();
+    page.actions.confirmFill = vi.fn(() => ({ ids: ['baseline.hb'], sideEffect: 'Saves at once.' }));
+    const plan = [{
+      label: 'Maternity',
+      fill: {
+        page: 'maternity',
+        fields: { 'baseline.hb': '10.5' },
+        filled: [{ id: 'baseline.hb', label: 'Baseline Hb', value: '10.5' }],
+      },
+    }];
+    const first = await runPlanTracked(plan, io(page, { confirm: async () => false }));
+    expect(first.outcome).toBe('cancelled');
+    expect(first.track.stepStatuses).toEqual(['awaiting_confirm']);
+    expect(first.track.currentStepIndex).toBe(0);
+    expect(page.actions.fill).not.toHaveBeenCalled();
+
+    const retry = await runPlanTracked(plan, io(page, { confirm: async () => true }), { track: first.track });
+    expect(retry.outcome).toBe('done');
+    expect(retry.track.stepStatuses).toEqual(['done']);
+    expect(page.actions.fill).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports every status transition to the UI', async () => {
+    const statuses = [];
+    const deps = { ...io(fakePage()), onStepStatus: (index, status) => statuses.push(`${index}:${status}`) };
+    await runPlanTracked([{ path: '/clinician/schedule', label: 'Schedule' }], deps);
+    expect(statuses).toContain('0:in_progress');
+    expect(statuses).toContain('0:done');
   });
 });

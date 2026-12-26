@@ -50,6 +50,23 @@ describe('Slice 5 client memoryState', () => {
     expect(list[9].message).toBe('request 12');
   });
 
+  it('keeps only a bounded track summary, never the step text', () => {
+    const entry = buildMemoryEntry({
+      message: 'open the synthetic schedule',
+      checklist: [{ text: 'Open schedule for Synthetic Person', done: true }],
+      track: {
+        trackId: 'track-synthetic', currentStepIndex: 1,
+        stepStatuses: ['done', 'in_progress'], lastConfirmedRoute: '/clinician/schedule', updatedAt: 900,
+      },
+      now: 1000,
+    });
+    expect(entry.track).toEqual({
+      trackId: 'track-synthetic', currentStepIndex: 1,
+      stepStatuses: ['done', 'in_progress'], lastConfirmedRoute: '/clinician/schedule', updatedAt: 900,
+    });
+    expect(JSON.stringify(entry.track)).not.toContain('Synthetic Person');
+  });
+
   it('Forget clears memory completely (empty array)', () => {
     const entry = buildMemoryEntry({ message: 'open schedule', now: 1000 });
     const list = appendMemory([], entry, { now: 1000 });

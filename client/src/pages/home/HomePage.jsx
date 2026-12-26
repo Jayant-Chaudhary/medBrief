@@ -2,6 +2,8 @@ import { Link } from 'react-router-dom';
 import { usePatientContext } from '../../context/PatientContext';
 import ActionBanner from '../../components/home/ActionBanner';
 import VitalsCard from '../../components/home/VitalsCard';
+import PregnancyMilestoneCard from '../../components/home/PregnancyMilestoneCard';
+import HealthMetricsCard from '../../components/home/HealthMetricsCard';
 import AppointmentCard from '../../components/home/AppointmentCard';
 import { Card } from '../../components/ui/Card';
 import { Skeleton } from '../../components/ui/Skeleton';
@@ -60,6 +62,10 @@ export default function HomePage() {
 
       <ActionBanner />
 
+      <section className="mt-6">
+        <PregnancyMilestoneCard dueDate={profile?.dueDate} />
+      </section>
+
       <section className="mt-8">
         <h2 className="text-lg font-bold text-ink mb-1">Upcoming appointments</h2>
         <p className="text-sm text-ink-soft mb-4">
@@ -104,6 +110,10 @@ export default function HomePage() {
 
       <section className="mt-8">
         <VitalsCard />
+      </section>
+
+      <section className="mt-6">
+        <HealthMetricsCard />
       </section>
     </div>
   );

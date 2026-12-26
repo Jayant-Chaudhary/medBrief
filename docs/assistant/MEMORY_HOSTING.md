@@ -30,6 +30,15 @@ opens the remembered patient's record before acting and still needs Confirm.
   It signs action continuations and patient choices; it does not store memory.
   Without it, process-local signing keys invalidate pending tokens on instance
   changes or restarts. Rotating the configured key likewise expires pending work.
+  In development the server falls back to a fixed local key and logs a warning,
+  so restarting `npm run dev` does not lose a multi-step request. Production
+  without the secret keeps the fail-safe process-local key.
+- Multi-step requests carry a structured track in the signed continuation:
+  `trackId`, `currentStepIndex`, `stepStatuses`, `lastConfirmedRoute` and
+  `lastExecutedActionId`. The track holds ids, statuses and routes only; it never
+  holds request text, patient names, transcripts or health values. The browser
+  keeps the same shape in React state for the progress indicator and retry, and
+  writes nothing to localStorage or sessionStorage.
 - Backend restarts do not erase tab React state, though pending actions may need
   restarting when their token expires. A frontend reload clears tab memory.
 

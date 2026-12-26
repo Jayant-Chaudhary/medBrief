@@ -15,6 +15,7 @@ const {
 const { reportNameProblem, NAME_MISMATCH, NAME_UNREADABLE } = require('../services/reportNameCheck.service');
 const { holdExtraction, takeExtraction } = require('../services/pendingExtraction.service');
 const { metricSourceSchema } = require('../validators/labReports.validators');
+const { isValidStoragePath } = require('../validators/storagePath.validator');
 const {
   assertAppointmentAccess,
   clinicianHasPatient,
@@ -275,6 +276,10 @@ async function deleteReport(req, res, next) {
     const owned = await assertReportOwnedBy(req.params.reportId, req.user);
     if (!owned.ok) return res.status(owned.status).json({ error: owned.error });
 
+    if (owned.report.storage_path && !isValidStoragePath(owned.report.storage_path, req.user.id)) {
+      return res.status(403).json({ error: 'Not authorized for this storage path' });
+    }
+
     const { error } = await supabaseAdmin.from('lab_reports').delete().eq('id', req.params.reportId);
     if (error) throw error;
 
@@ -308,6 +313,10 @@ async function assertReportOwnedBy(reportId, user) {
 async function ingestReport(req, res, next) {
   try {
     const { appointmentId, storagePath, reportDate, metrics, ocrStatus } = req.validated;
+
+    if (!isValidStoragePath(storagePath, req.user.id)) {
+      return res.status(403).json({ error: 'Not authorized for this storage path' });
+    }
 
     if (appointmentId) {
       const access = await assertAppointmentForPatient(appointmentId, req.user.id, req.user);
@@ -446,10 +455,12 @@ async function getMetricTrend(req, res, next) {
     let query = supabaseAdmin
       .from('lab_report_metrics')
       .select(
-        'parsed_value, reviewed_value, unit_standard, created_at, lab_reports!inner ( patient_id, uploaded_at, report_date )'
+        'parsed_value, reviewed_value, unit_standard, needs_review, created_at, lab_reports!inner ( patient_id, uploaded_at, report_date )'
       )
       .eq('standard_key', standardKey)
       .eq('lab_reports.patient_id', patientId)
+      .eq('needs_review', false)
+      .or('reviewed_value.not.is.null,parsed_value.not.is.null')
       .order('created_at', { ascending: true });
 
     // A clinician's history is built only from reports shared with them.
@@ -463,7 +474,14 @@ async function getMetricTrend(req, res, next) {
 
     if (error) throw error;
 
-    res.json(data);
+    const verifiedNumeric = (data || []).filter((row) => {
+      if (row.needs_review === true) return false;
+      const value = row.reviewed_value ?? row.parsed_value;
+      if (value == null || (typeof value === 'string' && value.trim() === '')) return false;
+      return Number.isFinite(Number(value));
+    });
+
+    res.json(verifiedNumeric);
   } catch (err) {
     next(err);
   }

@@ -14,9 +14,18 @@ export function pruneMemory(entries = [], { now = Date.now(), maxItems = MEMORY_
     .slice(-maxItems);
 }
 
-export function buildMemoryEntry({ message, patient = null, record = null, page = null, checklist = [], now = Date.now() }) {
+export function buildMemoryEntry({ message, patient = null, record = null, page = null, checklist = [], track = null, now = Date.now() }) {
   const cleanMessage = String(message || '').trim().slice(0, 600);
   if (!cleanMessage) return null;
+  const safeTrack = track && Array.isArray(track.stepStatuses) && track.stepStatuses.length
+    ? {
+        trackId: String(track.trackId || '').slice(0, 80),
+        currentStepIndex: Number.isInteger(track.currentStepIndex) ? track.currentStepIndex : 0,
+        stepStatuses: track.stepStatuses.slice(0, 8).map((status) => String(status).slice(0, 20)),
+        lastConfirmedRoute: track.lastConfirmedRoute ? String(track.lastConfirmedRoute).slice(0, 160) : null,
+        updatedAt: typeof track.updatedAt === 'number' ? track.updatedAt : now,
+      }
+    : null;
   return {
     message: cleanMessage,
     patient: patient && (patient.id || patient.name)
@@ -36,6 +45,7 @@ export function buildMemoryEntry({ message, patient = null, record = null, page 
           ...(c?.reason && { reason: String(c.reason).trim().slice(0, 160) }),
         })).filter((c) => c.text)
       : [],
+    ...(safeTrack && { track: safeTrack }),
     at: now,
   };
 }
@@ -55,6 +65,6 @@ export function memoryEntryForReply({ reply, message, observedContext = null, pa
     context = reply.memoryContext;
   }
   return buildMemoryEntry({ message, patient: context?.patient || null,
-    record: context?.record || null, page, checklist: reply?.checklist || [], now });
+    record: context?.record || null, page, checklist: reply?.checklist || [], track: reply?.track || null, now });
 }
 

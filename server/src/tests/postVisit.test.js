@@ -85,7 +85,7 @@ describe('Post Visit API', () => {
       });
 
       const response = await send('post', '/api/post-visit/appt-1/prescriptions').send({
-        storagePath: 'prescriptions/rx-1.pdf',
+        storagePath: 'patient-456/rx-1.pdf',
         typedInstructions: 'Take 2 pills daily',
       });
 
