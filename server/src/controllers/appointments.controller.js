@@ -4,8 +4,8 @@ const { findAuthUserByEmail } = require('../services/authUsers.service');
 const { assertAppointmentAccess, clinicianHasPatient } = require('../services/access.service');
 const logger = require('../utils/logger');
 
-/** A patient may only report that they have checked in; the rest is the clinic's call. */
-const PATIENT_SETTABLE_STATUSES = new Set(['checked_in']);
+/** A patient may report check-in or cancel their own requested visit; the rest is the clinic's call. */
+const PATIENT_SETTABLE_STATUSES = new Set(['checked_in', 'cancelled']);
 
 /**
  * Creates an appointment and invites the patient to it.
@@ -29,7 +29,7 @@ async function createAppointment(req, res, next) {
     const alreadyTreating = existingPatientId
       ? await clinicianHasPatient(clinicianId, existingPatientId)
       : false;
-    const linkedPatientId = existingPatientId || null;
+    const linkedPatientId = alreadyTreating ? existingPatientId : null;
     const appointmentStatus = linkedPatientId ? 'active' : 'invited';
 
     const { data: appointment, error } = await supabaseAdmin
@@ -143,19 +143,29 @@ async function findPatientIdByEmail(email) {
   return profile?.role === 'patient' ? profile.id : null;
 }
 
+function escapeLike(value) {
+  return String(value).replace(/[\\%_]/g, '\\$&');
+}
+
 async function listAppointments(req, res, next) {
   try {
-    // If a patient is querying appointments, auto-claim any pending invites created for their verified email
+    // If a patient is querying appointments, auto-claim any non-expired pending invites created for their verified email
     if (req.user.role === 'patient' && req.user.email) {
       try {
+        const nowIso = new Date().toISOString();
         const { data: pendingInvites } = await supabaseAdmin
           .from('appointment_invites')
-          .select('id, appointment_id')
-          .ilike('patient_email', req.user.email)
-          .is('used_at', null);
+          .select('id, appointment_id, expires_at')
+          .ilike('patient_email', escapeLike(req.user.email))
+          .is('used_at', null)
+          .gt('expires_at', nowIso);
 
-        if (pendingInvites && pendingInvites.length > 0) {
-          const apptIds = pendingInvites.map((i) => i.appointment_id);
+        const validInvites = (pendingInvites || []).filter(
+          (inv) => !inv.expires_at || new Date(inv.expires_at).getTime() > Date.now()
+        );
+
+        if (validInvites.length > 0) {
+          const apptIds = validInvites.map((i) => i.appointment_id);
           await supabaseAdmin
             .from('appointments')
             .update({ patient_id: req.user.id, status: 'active' })
@@ -164,8 +174,8 @@ async function listAppointments(req, res, next) {
 
           await supabaseAdmin
             .from('appointment_invites')
-            .update({ used_at: new Date().toISOString() })
-            .in('id', pendingInvites.map((i) => i.id));
+            .update({ used_at: nowIso })
+            .in('id', validInvites.map((i) => i.id));
         }
       } catch (claimErr) {
         logger.warn('Failed to auto-claim pending appointment invites for patient', {
@@ -273,4 +283,59 @@ async function updateAppointmentStatus(req, res, next) {
   }
 }
 
-module.exports = { createAppointment, listAppointments, getAppointment, updateAppointmentStatus };
+async function requestAppointment(req, res, next) {
+  try {
+    const { clinicianId, preferredAt, reason } = req.validated;
+    const patientId = req.user.id;
+
+    const { data: clinician, error: clinicianError } = await supabaseAdmin
+      .from('clinician_details')
+      .select('profile_id, is_verified, accepting_patients')
+      .eq('profile_id', clinicianId)
+      .maybeSingle();
+
+    if (clinicianError) throw clinicianError;
+    if (!clinician || !clinician.is_verified || clinician.accepting_patients === false) {
+      return res.status(404).json({ error: 'Verified clinic is not accepting visit requests' });
+    }
+
+    const { data: existingRequest, error: existingError } = await supabaseAdmin
+      .from('appointments')
+      .select('id')
+      .eq('patient_id', patientId)
+      .eq('clinician_id', clinicianId)
+      .eq('status', 'requested')
+      .maybeSingle();
+
+    if (existingError) throw existingError;
+    if (existingRequest) {
+      return res.status(409).json({ error: 'You already have a pending visit request with this clinic' });
+    }
+
+    const { data: appointment, error } = await supabaseAdmin
+      .from('appointments')
+      .insert({
+        clinician_id: clinicianId,
+        patient_id: patientId,
+        scheduled_at: preferredAt,
+        status: 'requested',
+        request_reason: reason?.trim() || null,
+      })
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    res.status(201).json(appointment);
+  } catch (err) {
+    next(err);
+  }
+}
+
+module.exports = {
+  createAppointment,
+  requestAppointment,
+  listAppointments,
+  getAppointment,
+  updateAppointmentStatus,
+};

@@ -16,12 +16,18 @@ import { Sidebar } from '../../components/layout/Sidebar.jsx';
 import { Avatar } from '../../components/common/Avatar.jsx';
 import { Spinner } from '../../components/common/Spinner.jsx';
 import { fetchPatients } from '../../services/clinicianService.js';
+import { request } from '../../services/apiClient.js';
 import { useAssistantControls } from '../../components/assistant/AssistantBridge.jsx';
 
 /** At least two weeks are always shown, so an empty diary still reads as a calendar. */
 const MIN_DAYS = 14;
 
 const STATUS_CONFIG = {
+  requested: {
+    label: 'Requested',
+    badgeClass: 'border-violet-200 bg-violet-50 text-violet-800 dark:border-violet-900/50 dark:bg-violet-950/40 dark:text-violet-300',
+    dotClass: 'bg-violet-500 animate-pulse',
+  },
   invited: {
     label: 'Invite pending',
     badgeClass: 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-300',
@@ -60,8 +66,24 @@ export function ClinicianSchedule() {
   const [error, setError] = useState(null);
   const [selectedDay, setSelectedDay] = useState(() => startOfDay(new Date()));
   const [statusFilter, setStatusFilter] = useState('all');
+  const [updatingId, setUpdatingId] = useState(null);
   const stripRef = useRef(null);
   const navigate = useNavigate();
+
+  const handleRequestDecision = async (appointmentId, nextStatus) => {
+    setUpdatingId(appointmentId);
+    try {
+      await request(`/api/appointments/${appointmentId}/status`, {
+        method: 'PATCH',
+        body: { status: nextStatus },
+      });
+      setAppointments((prev) =>
+        prev.map((a) => (a.appointmentId === appointmentId ? { ...a, status: nextStatus } : a))
+      );
+    } finally {
+      setUpdatingId(null);
+    }
+  };
 
   useEffect(() => {
     fetchPatients()
@@ -387,8 +409,30 @@ export function ClinicianSchedule() {
                                 </Link>
                               )}
 
+                              {/* Accept / Decline for patient-requested visits */}
+                              {appointment.status === 'requested' && (
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={updatingId === appointment.appointmentId}
+                                    onClick={() => handleRequestDecision(appointment.appointmentId, 'active')}
+                                    className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                                  >
+                                    Accept
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={updatingId === appointment.appointmentId}
+                                    onClick={() => handleRequestDecision(appointment.appointmentId, 'cancelled')}
+                                    className="rounded-lg border border-rose-300 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                                  >
+                                    Decline
+                                  </button>
+                                </div>
+                              )}
+
                               {/* Primary Consultation Button */}
-                              {openable && (
+                              {openable && appointment.status !== 'requested' && (
                                 <button
                                   type="button"
                                   onClick={() => navigate(`/clinician?appointment=${appointment.appointmentId}`)}

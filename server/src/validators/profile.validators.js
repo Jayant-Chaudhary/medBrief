@@ -23,6 +23,13 @@ const clinicianProfileSchema = z.object({
   specialty: nullableText,
   licenseNumber: nullableText,
   stateMedicalCouncil: nullableText,
+  clinicName: nullableText,
+  clinicAddress: z.string().trim().max(500).nullish(),
+  city: z.string().trim().max(120).nullish(),
+  postalCode: z.string().trim().max(30).nullish(),
+  latitude: z.number().min(-90).max(90).nullish(),
+  longitude: z.number().min(-180).max(180).nullish(),
+  acceptingPatients: z.boolean().optional(),
 });
 
 /**

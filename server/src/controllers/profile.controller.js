@@ -27,6 +27,13 @@ function shapeProfile(profile, details, role) {
       specialty: details?.specialty ?? null,
       licenseNumber: details?.license_number ?? null,
       stateMedicalCouncil: details?.state_medical_council ?? null,
+      clinicName: details?.clinic_name ?? null,
+      clinicAddress: details?.clinic_address ?? null,
+      city: details?.city ?? null,
+      postalCode: details?.postal_code ?? null,
+      latitude: details?.latitude ?? null,
+      longitude: details?.longitude ?? null,
+      acceptingPatients: details?.accepting_patients ?? true,
       isVerified,
       canSelfVerify,
     };
@@ -95,6 +102,13 @@ async function updateProfile(req, res, next) {
             specialty: 'specialty',
             licenseNumber: 'license_number',
             stateMedicalCouncil: 'state_medical_council',
+            clinicName: 'clinic_name',
+            clinicAddress: 'clinic_address',
+            city: 'city',
+            postalCode: 'postal_code',
+            latitude: 'latitude',
+            longitude: 'longitude',
+            acceptingPatients: 'accepting_patients',
           }
         : {
             dateOfBirth: 'date_of_birth',

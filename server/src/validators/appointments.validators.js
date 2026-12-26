@@ -13,8 +13,14 @@ const createAppointmentSchema = z.object({
   })).optional(),
 });
 
-const updateAppointmentStatusSchema = z.object({
-  status: z.enum(['invited', 'active', 'checked_in', 'completed', 'cancelled']),
+const requestAppointmentSchema = z.object({
+  clinicianId: z.string().uuid(),
+  preferredAt: z.string().datetime(),
+  reason: z.string().trim().max(500).optional(),
 });
 
-module.exports = { createAppointmentSchema, updateAppointmentStatusSchema };
+const updateAppointmentStatusSchema = z.object({
+  status: z.enum(['requested', 'invited', 'active', 'checked_in', 'completed', 'cancelled']),
+});
+
+module.exports = { createAppointmentSchema, requestAppointmentSchema, updateAppointmentStatusSchema };

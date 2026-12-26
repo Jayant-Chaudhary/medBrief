@@ -6,6 +6,7 @@ import { Badge } from '../ui/Badge';
 
 /** Wording for each appointment status the database can hold. */
 const STATUS_LABEL = {
+  requested: 'Requested',
   invited: 'Invited',
   active: 'Scheduled',
   checked_in: 'Checked in',

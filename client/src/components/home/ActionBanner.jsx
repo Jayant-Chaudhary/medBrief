@@ -9,6 +9,15 @@ import { Button } from '../ui/Button';
  */
 function contentFor(status, daysUntil, navigate) {
   switch (status) {
+    case 'requested':
+      return {
+        bg: 'bg-amber-50 dark:bg-amber-950/30',
+        border: 'border border-amber-200 dark:border-amber-900/50',
+        title: 'Visit request pending clinic confirmation',
+        subtitle: 'Your requested appointment is awaiting confirmation from the clinic.',
+        btnText: 'Add lab reports',
+        btnAction: () => navigate('/reports'),
+      };
     case 'invited':
     case 'active':
       return {

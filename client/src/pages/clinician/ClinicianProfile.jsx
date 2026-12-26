@@ -9,7 +9,20 @@ import { SectionCard } from '../../components/common/SectionCard.jsx';
 import { Button } from '../../components/common/Button.jsx';
 import { Spinner } from '../../components/common/Spinner.jsx';
 
-const EDITABLE = ['fullName', 'phone', 'specialty', 'licenseNumber', 'stateMedicalCouncil'];
+const EDITABLE = [
+  'fullName',
+  'phone',
+  'specialty',
+  'licenseNumber',
+  'stateMedicalCouncil',
+  'clinicName',
+  'clinicAddress',
+  'city',
+  'postalCode',
+  'latitude',
+  'longitude',
+  'acceptingPatients',
+];
 
 const FIELDS = [
   { key: 'fullName', label: 'Full name' },
@@ -17,6 +30,12 @@ const FIELDS = [
   { key: 'specialty', label: 'Specialty' },
   { key: 'licenseNumber', label: 'Medical licence number' },
   { key: 'stateMedicalCouncil', label: 'State medical council' },
+  { key: 'clinicName', label: 'Clinic name' },
+  { key: 'clinicAddress', label: 'Clinic street address' },
+  { key: 'city', label: 'City' },
+  { key: 'postalCode', label: 'Postal / PIN code' },
+  { key: 'latitude', label: 'Latitude (optional, for distance search)', type: 'number', step: 'any' },
+  { key: 'longitude', label: 'Longitude (optional, for distance search)', type: 'number', step: 'any' },
 ];
 
 export default function ClinicianProfile() {
@@ -46,7 +65,15 @@ export default function ClinicianProfile() {
       .getProfile()
       .then((data) => {
         setProfile(data);
-        setForm(EDITABLE.reduce((f, k) => ({ ...f, [k]: data?.[k] ?? '' }), {}));
+        setForm(
+          EDITABLE.reduce(
+            (f, k) => ({
+              ...f,
+              [k]: k === 'acceptingPatients' ? Boolean(data?.acceptingPatients ?? true) : (data?.[k] ?? ''),
+            }),
+            {}
+          )
+        );
       })
       .catch((err) => showToast(err.message || 'Could not load your profile.', 'error'))
       .finally(() => setLoading(false));
@@ -58,10 +85,16 @@ export default function ClinicianProfile() {
     event.preventDefault();
     setSaving(true);
     try {
-      const changes = EDITABLE.reduce(
-        (payload, key) => ({ ...payload, [key]: form[key] === '' ? null : form[key] }),
-        {}
-      );
+      const changes = EDITABLE.reduce((payload, key) => {
+        if (key === 'acceptingPatients') {
+          return { ...payload, acceptingPatients: Boolean(form.acceptingPatients) };
+        }
+        if (key === 'latitude' || key === 'longitude') {
+          const val = form[key];
+          return { ...payload, [key]: val === '' || val == null ? null : Number(val) };
+        }
+        return { ...payload, [key]: form[key] === '' ? null : form[key] };
+      }, {});
       setProfile(await profileService.updateProfile(changes));
       showToast('Profile updated.');
     } catch (err) {
@@ -102,7 +135,7 @@ export default function ClinicianProfile() {
                 }
               >
                 <div className="space-y-4">
-                  {FIELDS.map(({ key, label, type = 'text' }) => (
+                  {FIELDS.map(({ key, label, type = 'text', step }) => (
                     <div key={key}>
                       <label
                         htmlFor={`profile-${key}`}
@@ -113,12 +146,23 @@ export default function ClinicianProfile() {
                       <input
                         id={`profile-${key}`}
                         type={type}
+                        step={step}
                         value={form[key] ?? ''}
                         onChange={set(key)}
                         className="field h-10"
                       />
                     </div>
                   ))}
+
+                  <label className="flex items-center justify-between gap-3 pt-2 cursor-pointer">
+                    <span className="text-label-md text-ink-2">Accepting new patient visit requests</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.acceptingPatients)}
+                      onChange={(e) => setForm((f) => ({ ...f, acceptingPatients: e.target.checked }))}
+                      className="h-4 w-4 accent-cypress rounded"
+                    />
+                  </label>
 
                   <p className="text-body-sm text-ink-3">
                     Verification is granted by an administrator and cannot be set here.

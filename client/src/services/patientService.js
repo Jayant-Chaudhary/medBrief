@@ -1,7 +1,7 @@
 import { request } from './apiClient';
 
 /** An appointment still ahead of the patient, or in progress today. */
-const UPCOMING_STATUSES = new Set(['invited', 'active', 'checked_in']);
+const UPCOMING_STATUSES = new Set(['requested', 'invited', 'active', 'checked_in']);
 
 export const patientService = {
   async getProfile() {
