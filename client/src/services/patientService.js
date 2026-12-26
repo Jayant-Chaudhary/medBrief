@@ -62,6 +62,21 @@ export const patientService = {
     return latest;
   },
 
+  /** Recent home/wearable metrics, newest first. */
+  async getDeviceMetrics({ limit = 14 } = {}) {
+    return request(`/api/checkin/device-metrics?limit=${limit}`);
+  },
+
+  /** Seven-day trends and configured observation flags for home readings. */
+  async getDeviceMetricsTrajectory() {
+    return request('/api/checkin/device-metrics/trajectory');
+  },
+
+  /** Idempotent manual or device batch for one or more days. */
+  async syncDeviceMetrics(metrics) {
+    return request('/api/checkin/device-metrics/sync', { method: 'POST', body: { metrics } });
+  },
+
   async updateAppointmentStatus(id, status) {
     return request(`/api/appointments/${id}/status`, { method: 'PATCH', body: { status } });
   },
