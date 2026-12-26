@@ -15,6 +15,7 @@ import ReportsStep from '../pages/checkin/ReportsStep';
 import SymptomsStep from '../pages/checkin/SymptomsStep';
 import ChecklistStep from '../pages/checkin/ChecklistStep';
 import CheckinDonePage from '../pages/checkin/CheckinDonePage';
+import PatientCommunityPage from '../pages/community/PatientCommunityPage';
 
 // Auth Pages
 import LoginPage from '../pages/auth/LoginPage';
@@ -60,6 +61,7 @@ export function AppRoutes() {
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/reports" element={<ReportsPage />} />
         <Route path="/summary" element={<VisitSummaryPage />} />
+        <Route path="/community" element={<PatientCommunityPage />} />
       </Route>
 
       {/* Patient Check-in Flow Routes */}
