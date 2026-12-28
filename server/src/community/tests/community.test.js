@@ -104,3 +104,32 @@ describe('community management and reveal transport',()=>{
  test.each(['outreach','close_case','review_revision'])('professional %s authenticates and cleans its reason',async operation=>{const {app,db,safety}=setup();safety.mockResolvedValue({text:'Cleaned reason'});const body={requestKey:KEY,id:ID,reason:'Synthetic reason'};const path='/professional/'+operation;expect((await request(app).post(path).send(body)).status).toBe(401);expect((await request(app).post(path).set('Authorization','Bearer synthetic').send(body)).status).toBe(200);expect(db).toHaveBeenCalledWith('community_private.professional_action',['internal-only',operation,expect.objectContaining({reason:'Cleaned reason'})]);});
  test('accidental private identifiers are blocked recursively',async()=>{const {app,db}=setup();db.mockResolvedValue({items:[{community_id:ID}]});const response=await request(app).get('/posts').set('Authorization','Bearer synthetic');expect(response.status).toBe(503);expect(JSON.stringify(response.body)).not.toContain(ID);});
 });
+
+describe('community report reasons',()=>{
+ // Every reason the clients can send, including 'worried' from older app builds.
+ const reasons=['worried','distress','personal_info','abuse','misinformation','spam'];
+ test.each(reasons)('a %s report reaches the database with its category',async category=>{
+  const {app,db}=setup();
+  const r=await request(app).post('/reports').set('Authorization','Bearer synthetic').send({id:ID,targetType:'post',category,requestKey:KEY});
+  expect(r.status).toBe(200);
+  expect(db).toHaveBeenCalledWith('community_private.action_api',['internal-only','report',expect.objectContaining({category})]);
+ });
+ test('a report reason outside the list is rejected before the database',async()=>{
+  const {app,db}=setup();
+  const r=await request(app).post('/reports').set('Authorization','Bearer synthetic').send({id:ID,targetType:'post',category:'diagnosis',requestKey:KEY});
+  expect(r.status).toBe(400);
+  expect(db).not.toHaveBeenCalled();
+ });
+ test('a report cannot carry an extra field such as a tier',async()=>{
+  const {app,db}=setup();
+  const r=await request(app).post('/reports').set('Authorization','Bearer synthetic').send({id:ID,targetType:'post',category:'spam',tier:'urgent',requestKey:KEY});
+  expect(r.status).toBe(400);
+  expect(db).not.toHaveBeenCalled();
+ });
+ test('report reasons are a fixed list, not free text',async()=>{
+  const {app,db}=setup();
+  const r=await request(app).post('/reports').set('Authorization','Bearer synthetic').send({id:ID,targetType:'post',category:'It shares personal details','requestKey':KEY});
+  expect(r.status).toBe(400);
+  expect(db).not.toHaveBeenCalled();
+ });
+});

@@ -410,20 +410,27 @@ class _CommunityPageState extends State<CommunityPage> {
   );
 
   Future<void> report(Map<String, dynamic> item, String type) async {
+    // Each reason maps to a server-side category; the server decides the case
+    // tier, so the wording here stays about what the member saw, never a
+    // diagnosis or a judgement about the author.
+    const reasons = <(String, String)>[
+      ('distress', "I'm worried about this person"),
+      ('personal_info', 'It shares personal or identifying details'),
+      ('misinformation', 'It gives medical advice or a diagnosis'),
+      ('abuse', 'It is abusive or hurtful'),
+      ('spam', 'It is spam or advertising'),
+    ];
     final category = await showDialog<String>(
       context: context,
       useRootNavigator: false,
       builder: (context) => SimpleDialog(
         title: const Text('Report a concern'),
         children: [
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(context, 'worried'),
-            child: const Text("I'm worried about this person"),
-          ),
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(context, 'abuse'),
-            child: const Text('This is abusive or inappropriate'),
-          ),
+          for (final (value, label) in reasons)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, value),
+              child: Text(label),
+            ),
         ],
       ),
     );
