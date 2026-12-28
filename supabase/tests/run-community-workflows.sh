@@ -24,10 +24,13 @@ alter table public.profiles enable row level security;
 SQL
 migration="$repo_root/supabase/migrations/20261027000000_community_identity.sql"
 psql "${psql_args[@]}" -f "$migration" >/dev/null
-for migration in "$repo_root"/supabase/migrations/20261028*.sql; do
+for migration in "$repo_root"/supabase/migrations/20261028*.sql "$repo_root"/supabase/migrations/202612*.sql; do
   psql "${psql_args[@]}" -f "$migration" >/dev/null
 done
 psql "${psql_args[@]}" -f "$repo_root/supabase/tests/community_workflows.sql"
+psql "${psql_args[@]}" -f "$repo_root/supabase/tests/community_report_reasons.sql"
+psql "${psql_args[@]}" -f "$repo_root/supabase/rollbacks/20261228000000_community_report_reasons.sql" >/dev/null
+psql "${psql_args[@]}" -f "$repo_root/supabase/migrations/20261228000000_community_report_reasons.sql" >/dev/null
 psql "${psql_args[@]}" -f "$repo_root/supabase/rollbacks/20261028000012_community_username_lock.sql" >/dev/null
 psql "${psql_args[@]}" -f "$repo_root/supabase/tests/community_username_lock_upgrade.sql"
 # Exercise the actual Node adapter with a restricted synthetic login, including
@@ -78,7 +81,7 @@ end $$;
 SQL
 printf '%s\n' 'Synthetic demo seed and repeated application passed.'
 psql "${psql_args[@]}" -f "$repo_root/supabase/rollbacks/20261028000000_community_workflows.sql" >/dev/null
-for migration in "$repo_root"/supabase/migrations/20261028*.sql; do
+for migration in "$repo_root"/supabase/migrations/20261028*.sql "$repo_root"/supabase/migrations/202612*.sql; do
   psql "${psql_args[@]}" -f "$migration" >/dev/null
 done
 psql "${psql_args[@]}" -f "$repo_root/supabase/tests/community_workflows.sql" >/dev/null
