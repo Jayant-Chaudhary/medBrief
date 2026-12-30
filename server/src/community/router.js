@@ -1,10 +1,37 @@
 const express=require('express');
+const crypto=require('node:crypto');
 const {createDatabase,CommunityError}=require('./database');
 const {createInternalClient,wrap,safeErrors}=require('./internal');
 const {schemas,id}=require('./validation');
 
-function createCommunityRouter({db,identity,safety}) {
+function createCommunityRouter({db,identity,safety,tagsCacheTtlMs=30000}) {
  const router=express.Router();
+ // Concurrent requests from one page load each used to mint a fresh proof via
+ // /resolve (session verify + capability insert). Coalesce only the in-flight
+ // call per token (keyed by its SHA-256, never the raw token); nothing is kept
+ // after it settles, so 60s proof expiry, consent and revocation still apply
+ // to every later request.
+ const pendingResolves=new Map();
+ const resolveProof=token=>{
+  const key=crypto.createHash('sha256').update(token).digest('hex');
+  if(!pendingResolves.has(key)){
+   pendingResolves.set(key,identity('/resolve',{token}).then(({proof})=>proof).finally(()=>pendingResolves.delete(key)));
+  }
+  return pendingResolves.get(key);
+ };
+ // Active tags are global read-mostly metadata: read_api 'tags' returns only
+ // id/name/slug regardless of proof. Cache briefly in this process; the
+ // /resolve middleware below still runs with a fresh proof on every request.
+ let tagsCache=null; let tagsPending=null;
+ const loadTags=proof=>{
+  if(tagsCache&&tagsCache.expiresAt>Date.now()) return Promise.resolve(tagsCache.value);
+  if(!tagsPending){
+   tagsPending=db('community_private.read_api',[proof,'tags',{}])
+    .then(value=>{tagsCache={value,expiresAt:Date.now()+tagsCacheTtlMs};return value;})
+    .finally(()=>{tagsPending=null;});
+  }
+  return tagsPending;
+ };
  router.use((req,res,next)=>{
   const json=res.json.bind(res);
   const forbidden=new Set(['proof','community_id','communityId','auth_user_id','authUserId','author_id','subject_id','member_id','token_hash']);
@@ -16,10 +43,11 @@ function createCommunityRouter({db,identity,safety}) {
  router.use((req,res,next)=>{res.set('Cache-Control','no-store'); const token=req.get('Authorization'); if(!token?.startsWith('Bearer ')) return res.status(401).json({error:'unauthorized'}); req.communityToken=token.slice(7); next();});
  router.get('/notice',wrap(async(req,res)=>res.json(await identity('/notice',{token:req.communityToken}))));
  router.post('/enrol',wrap(async(req,res)=>{if(typeof req.body.noticeVersion!=='string') throw new CommunityError(400,'invalid_notice'); await identity('/resolve',{token:req.communityToken,noticeVersion:req.body.noticeVersion}); res.json({enrolled:true});}));
- router.use((req,res,next)=>identity('/resolve',{token:req.communityToken}).then(({proof})=>{req.communityProof=proof; next();}).catch(next));
+ router.use((req,res,next)=>resolveProof(req.communityToken).then(proof=>{req.communityProof=proof; next();}).catch(next));
  const read=(path,op,map=()=>({}))=>router.get(path,wrap(async(req,res)=>res.json(await db('community_private.read_api',[req.communityProof,op,map(req)]))));
  const optional=value=>value===undefined?undefined:id.parse(value);
- read('/me','me'); read('/tags','tags');
+ read('/me','me');
+ router.get('/tags',wrap(async(req,res)=>res.json(await loadTags(req.communityProof))));
  router.get('/username/status',wrap(async(req,res)=>res.json(await db('community_private.username_status',[req.communityProof]))));
  router.post('/username',wrap(async(req,res)=>{
   const args=schemas.username.parse(req.body);
@@ -33,7 +61,7 @@ function createCommunityRouter({db,identity,safety}) {
  router.post('/moderator/tags',wrap(async(req,res)=>{
   const args=require('zod').z.object({slug:require('zod').z.string().regex(/^[a-z0-9-]{1,60}$/),name:require('zod').z.string().min(1).max(80),active:require('zod').z.boolean()}).strict().parse(req.body);
   args.name=(await safety('/redact',{text:args.name})).text;
-  res.json(await db('community_private.manage_tags',[req.communityProof,args]));
+  const saved=await db('community_private.manage_tags',[req.communityProof,args]); tagsCache=null; res.json(saved);
  }));
  read('/posts','feed',req=>({tag:optional(req.query.tag),before:optional(req.query.before)}));
  router.get('/posts/mine',wrap(async(req,res)=>res.json(await db('community_private.own_posts',[req.communityProof]))));
