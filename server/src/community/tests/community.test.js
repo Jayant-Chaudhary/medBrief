@@ -23,6 +23,68 @@ describe('community transport boundaries',()=>{
  test('enrolment does not return proof',async()=>{const {app}=setup();const r=await request(app).post('/enrol').set('Authorization','Bearer synthetic').send({noticeVersion:'v1'});expect(r.body).toEqual({enrolled:true});});
 });
 
+describe('community round-trip reduction (#6)',()=>{
+ function setupRoundTrips({tagsCacheTtlMs,resolveImpl}={}){
+  const db=jest.fn().mockImplementation(async(name,args=[])=>{await new Promise(r=>setTimeout(r,20));return name==='community_private.read_api'&&args[1]==='tags'?[{id:ID,name:'Synthetic',slug:'synthetic'}]:[];});
+  const identity=jest.fn().mockImplementation(async(path,body)=>{await new Promise(r=>setTimeout(r,20));if(path==='/resolve')return resolveImpl?resolveImpl(body):{proof:`proof-for-${body.token}`};return[];});
+  const safety=jest.fn().mockResolvedValue({text:'Cleaned tag'});
+  const app=express();app.use(express.json(),createCommunityRouter({db,identity,safety,...(tagsCacheTtlMs===undefined?{}:{tagsCacheTtlMs})}));
+  const resolves=()=>identity.mock.calls.filter(([path])=>path==='/resolve').length;
+  const tagReads=()=>db.mock.calls.filter(([name,args])=>name==='community_private.read_api'&&args[1]==='tags').length;
+  return{app,db,identity,safety,resolves,tagReads};
+ }
+ test('concurrent identical requests share one resolve and one tags read',async()=>{
+  const {app,resolves,tagReads}=setupRoundTrips();
+  const rs=await Promise.all([1,2,3].map(()=>request(app).get('/tags').set('Authorization','Bearer synthetic')));
+  expect(rs.map(r=>r.status)).toEqual([200,200,200]);
+  expect(rs[0].body).toEqual([{id:ID,name:'Synthetic',slug:'synthetic'}]);
+  expect(JSON.stringify(rs[0].body)).not.toContain('proof-for');
+  expect(resolves()).toBe(1); expect(tagReads()).toBe(1);
+ });
+ test('sequential tags hits keep a fresh resolve but skip the tags read',async()=>{
+  const {app,resolves,tagReads}=setupRoundTrips();
+  expect((await request(app).get('/tags').set('Authorization','Bearer synthetic')).status).toBe(200);
+  expect((await request(app).get('/tags').set('Authorization','Bearer synthetic')).status).toBe(200);
+  expect(resolves()).toBe(2); expect(tagReads()).toBe(1);
+ });
+ test('cached tags expire after the configured TTL',async()=>{
+  const {app,tagReads}=setupRoundTrips({tagsCacheTtlMs:500});
+  await request(app).get('/tags').set('Authorization','Bearer synthetic');
+  await request(app).get('/tags').set('Authorization','Bearer synthetic');
+  expect(tagReads()).toBe(1);
+  await new Promise(r=>setTimeout(r,600));
+  await request(app).get('/tags').set('Authorization','Bearer synthetic');
+  expect(tagReads()).toBe(2);
+ });
+ test('saving a moderator tag invalidates the cached tags',async()=>{
+  const {app,tagReads}=setupRoundTrips();
+  await request(app).get('/tags').set('Authorization','Bearer synthetic');
+  expect(tagReads()).toBe(1);
+  const r=await request(app).post('/moderator/tags').set('Authorization','Bearer synthetic').send({slug:'synthetic',name:'Synthetic tag',active:true});
+  expect(r.status).toBe(200);
+  await request(app).get('/tags').set('Authorization','Bearer synthetic');
+  expect(tagReads()).toBe(2);
+ });
+ test('concurrent requests with different tokens are never coalesced',async()=>{
+  const {app,db,resolves}=setupRoundTrips();
+  const [a,b]=await Promise.all([
+   request(app).get('/me').set('Authorization','Bearer token-a'),
+   request(app).get('/me').set('Authorization','Bearer token-b'),
+  ]);
+  expect([a.status,b.status]).toEqual([200,200]); expect(resolves()).toBe(2);
+  const proofs=db.mock.calls.filter(([name])=>name==='community_private.read_api').map(([,args])=>args[0]).sort();
+  expect(proofs).toEqual(['proof-for-token-a','proof-for-token-b']);
+ });
+ test('a failed resolve is shared by the burst and retried by the next request',async()=>{
+  let attempts=0;
+  const {app,resolves}=setupRoundTrips({resolveImpl:()=>{attempts+=1;if(attempts===1)throw new Error('synthetic resolve failure');return{proof:'proof-for-synthetic'};}});
+  const rs=await Promise.all([1,2].map(()=>request(app).get('/me').set('Authorization','Bearer synthetic')));
+  expect(rs.map(r=>r.status)).toEqual([503,503]); expect(resolves()).toBe(1);
+  expect((await request(app).get('/me').set('Authorization','Bearer synthetic')).status).toBe(200);
+  expect(resolves()).toBe(2);
+ });
+});
+
 describe('isolated services',()=>{
  test('identity startup rejects an API-only environment without echoing configured values',()=>{
   const env={COMMUNITY_DATABASE_URL:'synthetic-runtime-secret',COMMUNITY_IDENTITY_SERVICE_KEY:secret,SUPABASE_URL:'https://synthetic.invalid',SUPABASE_ANON_KEY:'synthetic-anon-secret'};
