@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { request } from '../../services/apiClient';
 import { createCommunityApi } from './communityApi.js';
 import { loadCaseThread, loadCommunityWorkspace, mergeMessages } from './communityData.js';
+import { createDraftAutosave, defaultDraftStorage, loadDraft } from './draftAutosave.js';
 
 const button = 'rounded-lg border border-line bg-surface hover:bg-subcanvas px-3 py-2 text-sm text-ink disabled:opacity-50 transition';
 const card = 'rounded-xl bg-surface border border-line p-3';
@@ -42,6 +43,9 @@ function ThreadSkeleton() {
 
 export default function CommunityWorkspace() {
   const api = useMemo(() => createCommunityApi(), []);
+  // Unsent care-message drafts live only in this browser (see draftAutosave.js).
+  const draftStorage = useMemo(() => defaultDraftStorage(), []);
+  const draftAutosave = useMemo(() => createDraftAutosave(draftStorage), [draftStorage]);
   const [notice, setNotice] = useState(null);
   const [member, setMember] = useState(null);
   const [queue, setQueue] = useState([]);
@@ -65,6 +69,15 @@ export default function CommunityWorkspace() {
   const scrollPosition = useRef(0);
   const threadRequest = useRef(0);
   const loadRequest = useRef(0);
+  const draftContextRef = useRef('');
+
+  // Storage scope for a thread draft: community username (when known) plus
+  // the thread id, so another account on this browser cannot restore it.
+  const draftContextFor = (item) => {
+    const thread = item?.threadId || item?.id || '';
+    if (!thread) return '';
+    return member?.username ? `${member.username}|${thread}` : thread;
+  };
 
   const load = useCallback(async ({ skeleton = false } = {}) => {
     const requestId = ++loadRequest.current;
@@ -158,12 +171,18 @@ export default function CommunityWorkspace() {
     return () => document.removeEventListener('visibilitychange', clear);
   }, []);
 
+  // Leaving the workspace mid-draft: save the pending text before unmount.
+  useEffect(() => () => draftAutosave.flush(), [draftAutosave]);
+
   async function open(item) {
+    draftAutosave.flush();
     const requestId = ++threadRequest.current;
     scrollPosition.current = window.scrollY;
     setSelected(item);
     setContact(null);
     setReason('');
+    draftContextRef.current = draftContextFor(item);
+    setDraft(loadDraft(draftStorage, draftContextRef.current));
     setThreadLoading(true);
     try {
       const data = await loadCaseThread(api, item);
@@ -177,10 +196,13 @@ export default function CommunityWorkspace() {
   }
 
   function closeThread() {
+    draftAutosave.flush();
     threadRequest.current += 1;
     setSelected(null);
     setContact(null);
     setReviewContext(null);
+    draftContextRef.current = '';
+    setDraft('');
     requestAnimationFrame(() => window.scrollTo({ top: scrollPosition.current, behavior: 'smooth' }));
   }
 
@@ -200,9 +222,18 @@ export default function CommunityWorkspace() {
     setReviewContext(null);
   }
 
+  function updateDraft(text) {
+    setDraft(text);
+    if (draftContextRef.current) draftAutosave.schedule(draftContextRef.current, text);
+  }
+
   async function sendMessage() {
     const requestId = threadRequest.current;
+    const sentContext = draftContextRef.current;
     await api('/care/messages', { id: selected.threadId, body: draft });
+    // Send succeeded: drop the local copy. If the send fails this line is
+    // not reached, so the saved draft stays put for a retry or a later visit.
+    if (sentContext) draftAutosave.clear(sentContext);
     if (requestId !== threadRequest.current) return;
     setDraft('');
     const nextMessages = await api(`/care/threads/${selected.threadId}/messages`, undefined, { fresh: true });
@@ -414,7 +445,7 @@ export default function CommunityWorkspace() {
                           className="w-full rounded-lg border border-line bg-surface p-3 text-ink placeholder-ink-3"
                           value={draft}
                           maxLength={10000}
-                          onChange={(event) => setDraft(event.target.value)}
+                          onChange={(event) => updateDraft(event.target.value)}
                           placeholder="Write a private message"
                         />
                         <button className={button} disabled={busy || !draft.trim()} aria-busy={busy || undefined} onClick={() => run(sendMessage)}>
